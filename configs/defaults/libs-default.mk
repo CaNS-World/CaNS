@@ -51,3 +51,10 @@ ifeq ($(strip $(USE_HDF5)),1)
 override LIBS += -lhdf5_openmpi_fortran
 override INCS += -I/usr/include/hdf5/openmpi
 endif
+
+ifeq ($(strip $(USE_CATALYST)),1)
+CATALYST_INC_DIR ?= /usr/include/catalyst-2.1
+CATALYST_LIB_DIR ?= /usr/lib64
+override LIBS += -L$(CATALYST_LIB_DIR) -lcatalyst_fortran -lcatalyst -Wl,-rpath,$(CATALYST_LIB_DIR)
+override INCS += -I$(CATALYST_INC_DIR) -I$(CATALYST_INC_DIR)/conduit
+endif

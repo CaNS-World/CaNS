@@ -442,3 +442,19 @@ The following options are currently available for `io_backend`:
 * `adios2`: ADIOS2 output for checkpoint and visualization files (requires building with `USE_ADIOS2=1`)
 
 If `&io` is not provided, *CaNS* defaults to `io_backend = 'mpiio'`. Note also that selecting `hdf5` or `adios2` requires compiling the code with support for the corresponding library; otherwise, *CaNS* falls back to `mpiio` with a warning at runtime.
+
+Next to the I/O backend, profiles, planar slices and 3D field data can also be sent to **ParaView Catalyst for in situ visualization**:
+
+```fortran
+&io
+io_backend = 'mpiio'
+is_use_catalyst = T, catalyst_script = 'catalyst_1d.py','catalyst_2d.py','catalyst_3d.py'
+icatalyst = 100, tcatalyst = 0.
+/
+```
+
+* `is_use_catalyst`, if `.true.`, sends the data defined in `out1d_catalyst.h90`, `out2d_catalyst.h90` and `out3d_catalyst.h90` to Catalyst (requires building with `USE_CATALYST=1`; otherwise, *CaNS* proceeds without Catalyst, with a warning at runtime)
+* `catalyst_script` is a list of up to 10 Catalyst (ParaView Python) scripts that process the data, relative to the run directory; examples are provided in `utils/visualize_fields/catalyst/`
+* `icatalyst` and `tcatalyst` set how often the Catalyst pipeline runs, independently of the output frequencies in `&dns`, and in the same way: every `icatalyst` time steps, or, if `tcatalyst > 0`, every `tcatalyst` time units
+
+By default, `is_use_catalyst = F`, `catalyst_script = 'catalyst_2d.py'` and `icatalyst = 0, tcatalyst = 0.` (i.e., the pipeline never runs). See `docs/INFO_VISU.md` for more details.

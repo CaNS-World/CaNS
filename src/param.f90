@@ -114,6 +114,13 @@ integer, parameter :: nh_v = 1, nh_p = 1, nh_s = 1, nh_g = max(nh_v,nh_p,nh_s)
 character(len=16), protected :: io_backend = 'mpiio'
 character(len=6) , protected :: io_ext = '.bin'
 logical          , protected :: is_use_compression = .false.
+!
+! in situ visualization with ParaView Catalyst
+!
+logical           , protected :: is_use_catalyst = .false.
+character(len=256), protected, dimension(10) :: catalyst_script = ''
+integer           , protected :: icatalyst = 0
+real(rp)          , protected :: tcatalyst = 0.
 
 contains
   subroutine read_input(myid)
@@ -148,7 +155,8 @@ contains
                   dims,ipencil_axis
     namelist /io/  &
                   io_backend, &
-                  is_use_compression
+                  is_use_compression, &
+                  is_use_catalyst,catalyst_script,icatalyst,tcatalyst
 #if defined(_OPENACC) && !defined(_USE_DIEZDECOMP)
     namelist /cudecomp/ &
                        cudecomp_t_comm_backend,cudecomp_is_t_enable_nccl,cudecomp_is_t_enable_nvshmem, &
@@ -175,6 +183,7 @@ contains
     !
     dt_f = -1.
     tout0d = 0.; tout1d = 0.; tout2d = 0.; tout3d = 0.; tsave = 0.
+    catalyst_script(1) = 'catalyst_2d.py'
     is_bulk_forcing_wall_shear = .false.
     gacc(:) = 0.
     nscal = 0
@@ -399,6 +408,17 @@ contains
       end if
       if(is_use_compression .and. trim(io_backend) == 'mpiio') then
         if(myid == 0) print*, 'Warning: compression is ignored for `io_backend = mpiio`.'
+      end if
+#if !defined(_USE_CATALYST)
+      if(is_use_catalyst) then
+        if(myid == 0) print*, 'Warning: `is_use_catalyst = T` requires a Catalyst build.'
+        if(myid == 0) print*, 'Defaulting to `is_use_catalyst = F`...'
+        is_use_catalyst = .false.
+      end if
+#endif
+      if(is_use_catalyst .and. icatalyst <= 0 .and. tcatalyst <= 0.) then
+        if(myid == 0) print*, 'Warning: `is_use_catalyst = T` with `icatalyst <= 0` and `tcatalyst <= 0`.'
+        if(myid == 0) print*, 'The Catalyst pipeline will not run...'
       end if
     close(iunit)
   end subroutine read_input

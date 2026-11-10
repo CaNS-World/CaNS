@@ -109,6 +109,7 @@ CUSTOM_DEFINES =  SINGLE_PRECISION \
 				  USE_DIEZDECOMP \
 		          USE_HDF5 \
 				  USE_ADIOS2 \
+				  USE_CATALYST \
 		          USE_HIP \
                   USE_NVTX
 

@@ -35,7 +35,7 @@ module mod_load
     character(len=64), dimension(10) :: values = ''
   end type adios2_compression_params
 #endif
-  public :: load_all,load_one,io_field,io_write_subset
+  public :: load_all,load_one,io_field,io_write_subset,subset_get_local_extents
 contains
   subroutine load_all(io,filename,comm,ng,nh_v,nh_p,nh_s,nh_g,lo,hi,nscal,u,v,w,p,s,time,istep,x_g,y_g,z_g)
     !
