@@ -119,6 +119,7 @@ logical          , protected :: is_use_compression = .false.
 !
 logical           , protected :: is_use_catalyst = .false.
 character(len=256), protected, dimension(10) :: catalyst_script = ''
+logical           , protected :: catalyst_live = .false.
 integer           , protected :: icatalyst = 0
 real(rp)          , protected :: tcatalyst = 0.
 
@@ -156,7 +157,7 @@ contains
     namelist /io/  &
                   io_backend, &
                   is_use_compression, &
-                  is_use_catalyst,catalyst_script,icatalyst,tcatalyst
+                  is_use_catalyst,catalyst_script,catalyst_live,icatalyst,tcatalyst
 #if defined(_OPENACC) && !defined(_USE_DIEZDECOMP)
     namelist /cudecomp/ &
                        cudecomp_t_comm_backend,cudecomp_is_t_enable_nccl,cudecomp_is_t_enable_nvshmem, &

@@ -47,10 +47,11 @@ options = catalyst.Options()
 options.ExtractsOutputDirectory = 'data/catalyst'
 options.GlobalTrigger = 'TimeStep'
 #
-# uncomment for live visualization in the ParaView GUI (Catalyst > Connect...)
+# live visualization in the ParaView GUI (Catalyst > Connect...), if `catalyst_live = T` in the `&io` namelist
 #
-#options.EnableCatalystLive = 1
-#options.CatalystLiveTrigger = 'TimeStep'
+if '--live' in catalyst.get_args():
+    options.EnableCatalystLive = 1
+    options.CatalystLiveTrigger = 'TimeStep'
 
 def global_range(source, array):
     #

@@ -31,13 +31,16 @@ module mod_catalyst
             catalyst_visu_1d,catalyst_visu_2d,catalyst_visu_3d
   type(c_ptr) :: node_step = c_null_ptr
 contains
-  subroutine catalyst_init(scripts)
+  subroutine catalyst_init(scripts,is_live)
     !
-    ! initializes Catalyst with analysis scripts, e.g. ParaView Python pipelines (blank entries are ignored)
+    ! initializes Catalyst with analysis scripts, e.g. ParaView Python pipelines (blank entries are ignored);
+    ! if `is_live`, the scripts get the argument `--live` (see `paraview.catalyst.get_args()`), which they
+    ! can use to enable Catalyst Live
     !
     implicit none
     character(len=*), intent(in), dimension(:) :: scripts
-    type(c_ptr) :: node
+    logical         , intent(in)               :: is_live
+    type(c_ptr) :: node,args
     integer(kind(catalyst_status_ok)) :: istatus
     character(len=16) :: cnum
     logical :: is_script
@@ -54,7 +57,11 @@ contains
         error stop
       end if
       write(cnum,'(i0)') i
-      call catalyst_conduit_node_set_path_char8_str(node,'catalyst/scripts/script'//trim(cnum),trim(scripts(i)))
+      call catalyst_conduit_node_set_path_char8_str(node,'catalyst/scripts/script'//trim(cnum)//'/filename',trim(scripts(i)))
+      if(is_live) then
+        args = catalyst_conduit_node_fetch(node,'catalyst/scripts/script'//trim(cnum)//'/args')
+        call catalyst_conduit_node_set_char8_str(catalyst_conduit_node_append(args),'--live')
+      end if
     end do
     call catalyst_conduit_node_set_path_int32(node,'catalyst/mpi_comm',int(MPI_COMM_WORLD,c_int32_t))
     istatus = c_catalyst_initialize(node)

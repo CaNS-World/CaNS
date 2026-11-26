@@ -99,6 +99,15 @@ The steps are as follows:
    ```
 3. Run *CaNS* as usual.
 
-For live visualization, uncomment the `EnableCatalystLive` lines in `catalyst_2d.py` (or add them to another script), start the ParaView GUI, and choose *Catalyst > Connect...* before running the simulation.
+For live visualization, set `catalyst_live = T` in the `&io` namelist, start the ParaView GUI, and choose *Catalyst > Connect...* before running the simulation. This passes the argument `--live` to the Catalyst scripts, and the example scripts then enable Catalyst Live; another script can do the same with:
+
+```python
+options = catalyst.Options()
+if '--live' in catalyst.get_args():
+    options.EnableCatalystLive = 1
+    options.CatalystLiveTrigger = 'TimeStep'
+```
+
+When several scripts enable Catalyst Live, only one of them connects to the ParaView GUI, but the GUI still shows the pipelines of all the scripts because they share the ParaView session.
 
 Tip: when Catalyst runs with the stub implementation and the environment variable `CATALYST_DATA_DUMP_DIRECTORY` is set to an existing directory, the data sent by *CaNS* is saved there, and it can be later replayed with ParaView using the `catalyst_replay` tool.

@@ -47,6 +47,12 @@ png.Writer.ImageResolution = [1280, 720]
 options = catalyst.Options()
 options.ExtractsOutputDirectory = 'data/catalyst'
 options.GlobalTrigger = 'TimeStep'
+#
+# live visualization in the ParaView GUI (Catalyst > Connect...), if `catalyst_live = T` in the `&io` namelist
+#
+if '--live' in catalyst.get_args():
+    options.EnableCatalystLive = 1
+    options.CatalystLiveTrigger = 'TimeStep'
 
 def global_range(source, array):
     #

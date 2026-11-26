@@ -449,12 +449,14 @@ Next to the I/O backend, profiles, planar slices and 3D field data can also be s
 &io
 io_backend = 'mpiio'
 is_use_catalyst = T, catalyst_script = 'catalyst_1d.py','catalyst_2d.py','catalyst_3d.py'
+catalyst_live = F
 icatalyst = 100, tcatalyst = 0.
 /
 ```
 
 * `is_use_catalyst`, if `.true.`, sends the data defined in `out1d_catalyst.h90`, `out2d_catalyst.h90` and `out3d_catalyst.h90` to Catalyst (requires building with `USE_CATALYST=1`; otherwise, *CaNS* proceeds without Catalyst, with a warning at runtime)
 * `catalyst_script` is a list of up to 10 Catalyst (ParaView Python) scripts that process the data, relative to the run directory; examples are provided in `utils/visualize_fields/catalyst/`
+* `catalyst_live`, if `.true.`, passes the argument `--live` to the Catalyst scripts, which they can check with `'--live' in catalyst.get_args()` to enable live visualization in the ParaView GUI
 * `icatalyst` and `tcatalyst` set how often the Catalyst pipeline runs, independently of the output frequencies in `&dns`, and in the same way: every `icatalyst` time steps, or, if `tcatalyst > 0`, every `tcatalyst` time units
 
-By default, `is_use_catalyst = F`, `catalyst_script = 'catalyst_2d.py'` and `icatalyst = 0, tcatalyst = 0.` (i.e., the pipeline never runs). See `docs/INFO_VISU.md` for more details.
+By default, `is_use_catalyst = F`, `catalyst_script = 'catalyst_2d.py'`, `catalyst_live = F` and `icatalyst = 0, tcatalyst = 0.` (i.e., the pipeline never runs). See `docs/INFO_VISU.md` for more details.
