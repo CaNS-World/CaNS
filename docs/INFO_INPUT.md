@@ -455,8 +455,8 @@ icatalyst = 100, tcatalyst = 0.
 ```
 
 * `is_use_catalyst`, if `.true.`, sends the data defined in `out1d_catalyst.h90`, `out2d_catalyst.h90` and `out3d_catalyst.h90` to Catalyst (requires building with `USE_CATALYST=1`; otherwise, *CaNS* proceeds without Catalyst, with a warning at runtime)
-* `catalyst_script` is a list of up to 10 Catalyst (ParaView Python) scripts that process the data, relative to the run directory; examples are provided in `utils/visualize_fields/catalyst/`
+* `catalyst_script` is a list of up to 10 Catalyst (ParaView Python) scripts that process the data, relative to the run directory, of which at least one must be given if `is_use_catalyst = T`; examples are provided in `utils/visualize_fields/catalyst/`
 * `catalyst_args` is a list of up to 20 arguments that is passed to every Catalyst script, which can read them as a list of strings with `catalyst.get_args()` and parse them, e.g., with `argparse` as in the example scripts; e.g., with `catalyst_args = '--live'`, the example scripts enable live visualization in the ParaView GUI
 * `icatalyst` and `tcatalyst` set how often the Catalyst pipeline runs, independently of the output frequencies in `&dns`, and in the same way: every `icatalyst` time steps, or, if `tcatalyst > 0`, every `tcatalyst` time units
 
-By default, `is_use_catalyst = F`, `catalyst_script = 'catalyst_2d.py'`, `catalyst_args = ''` and `icatalyst = 0, tcatalyst = 0.` (i.e., the pipeline never runs). See `docs/INFO_VISU.md` for more details.
+By default, `is_use_catalyst = F`, `catalyst_args = ''` and `icatalyst = 0, tcatalyst = 0.` (i.e., the pipeline never runs). See `docs/INFO_VISU.md` for more details.

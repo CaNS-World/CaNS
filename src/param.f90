@@ -184,7 +184,6 @@ contains
     !
     dt_f = -1.
     tout0d = 0.; tout1d = 0.; tout2d = 0.; tout3d = 0.; tsave = 0.
-    catalyst_script(1) = 'catalyst_2d.py'
     is_bulk_forcing_wall_shear = .false.
     gacc(:) = 0.
     nscal = 0
@@ -417,6 +416,13 @@ contains
         is_use_catalyst = .false.
       end if
 #endif
+      if(is_use_catalyst .and. all(len_trim(catalyst_script) == 0)) then
+        if(myid == 0) print*, 'ERROR: `is_use_catalyst = T` requires at least one script in `catalyst_script`.'
+        if(myid == 0) print*, 'Aborting...'
+        call MPI_FINALIZE(ierr)
+        close(iunit)
+        error stop
+      end if
       if(is_use_catalyst .and. icatalyst <= 0 .and. tcatalyst <= 0.) then
         if(myid == 0) print*, 'Warning: `is_use_catalyst = T` with `icatalyst <= 0` and `tcatalyst <= 0`.'
         if(myid == 0) print*, 'The Catalyst pipeline will not run...'
