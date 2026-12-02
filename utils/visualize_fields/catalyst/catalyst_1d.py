@@ -10,8 +10,17 @@
 #
 # to use it, copy this file to the run directory and add it to `catalyst_script` in the `&io` namelist
 #
+import argparse
 from paraview.simple import *
 from paraview import catalyst
+#
+# arguments: the entries of `catalyst_args` in the `&io` namelist.
+# Unknown arguments are ignored, since all scripts get the same arguments.
+#
+parser = argparse.ArgumentParser(prog=__name__)
+parser.add_argument('--live', action='store_true',
+                    help='live visualization in the ParaView GUI (Catalyst > Connect...)')
+args, _ = parser.parse_known_args(catalyst.get_args())
 #
 # input: the registration name must match the channel name used in `out1d_catalyst.h90`
 #
@@ -43,8 +52,8 @@ options = catalyst.Options()
 options.ExtractsOutputDirectory = 'data/catalyst'
 options.GlobalTrigger = 'TimeStep'
 #
-# live visualization in the ParaView GUI (Catalyst > Connect...), if `catalyst_live = T` in the `&io` namelist
+# live visualization in the ParaView GUI (Catalyst > Connect...), with `--live` in `catalyst_args`
 #
-if '--live' in catalyst.get_args():
+if args.live:
     options.EnableCatalystLive = 1
     options.CatalystLiveTrigger = 'TimeStep'

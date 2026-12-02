@@ -71,7 +71,7 @@ program cans
                                  is_mask_divergence_check, &
                                  nh_v,nh_p,nh_s,nh_g
 #if defined(_USE_CATALYST)
-  use mod_param          , only: is_use_catalyst,catalyst_script,catalyst_live,icatalyst,tcatalyst
+  use mod_param          , only: is_use_catalyst,catalyst_script,catalyst_args,icatalyst,tcatalyst
   use mod_catalyst       , only: catalyst_init,catalyst_begin_step,catalyst_end_step,catalyst_finalize, &
                                  catalyst_visu_1d,catalyst_visu_2d,catalyst_visu_3d
 #endif
@@ -388,7 +388,7 @@ program cans
     io_vars(4+iscal)%arr => scalars(iscal)%val; c_io_vars(4+iscal) = 's_'//scalnum
   end do
 #if defined(_USE_CATALYST)
-  if(is_use_catalyst) call catalyst_init(catalyst_script,catalyst_live)
+  if(is_use_catalyst) call catalyst_init(catalyst_script,catalyst_args)
 #endif
   !
   is_dtdma_update_p = .true.

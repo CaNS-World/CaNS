@@ -31,20 +31,19 @@ module mod_catalyst
             catalyst_visu_1d,catalyst_visu_2d,catalyst_visu_3d
   type(c_ptr) :: node_step = c_null_ptr
 contains
-  subroutine catalyst_init(scripts,is_live)
+  subroutine catalyst_init(scripts,args)
     !
     ! initializes Catalyst with analysis scripts, e.g. ParaView Python pipelines (blank entries are ignored);
-    ! if `is_live`, the scripts get the argument `--live` (see `paraview.catalyst.get_args()`), which they
-    ! can use to enable Catalyst Live
+    ! every script gets the non-blank entries of `args` as its arguments (see `paraview.catalyst.get_args()`)
     !
     implicit none
     character(len=*), intent(in), dimension(:) :: scripts
-    logical         , intent(in)               :: is_live
-    type(c_ptr) :: node,args
+    character(len=*), intent(in), dimension(:) :: args
+    type(c_ptr) :: node,node_args
     integer(kind(catalyst_status_ok)) :: istatus
     character(len=16) :: cnum
     logical :: is_script
-    integer :: i
+    integer :: i,j
     !
     node = catalyst_conduit_node_create()
     do i=1,size(scripts)
@@ -58,9 +57,12 @@ contains
       end if
       write(cnum,'(i0)') i
       call catalyst_conduit_node_set_path_char8_str(node,'catalyst/scripts/script'//trim(cnum)//'/filename',trim(scripts(i)))
-      if(is_live) then
-        args = catalyst_conduit_node_fetch(node,'catalyst/scripts/script'//trim(cnum)//'/args')
-        call catalyst_conduit_node_set_char8_str(catalyst_conduit_node_append(args),'--live')
+      if(any(len_trim(args) > 0)) then
+        node_args = catalyst_conduit_node_fetch(node,'catalyst/scripts/script'//trim(cnum)//'/args')
+        do j=1,size(args)
+          if(len_trim(args(j)) == 0) cycle
+          call catalyst_conduit_node_set_char8_str(catalyst_conduit_node_append(node_args),trim(args(j)))
+        end do
       end if
     end do
     call catalyst_conduit_node_set_path_int32(node,'catalyst/mpi_comm',int(MPI_COMM_WORLD,c_int32_t))
@@ -72,10 +74,6 @@ contains
       call MPI_FINALIZE(ierr)
       error stop
     end if
-    do i=1,size(scripts)
-      if(len_trim(scripts(i)) > 0 .and. myid == 0) &
-        print*, '*** Catalyst initialized with script `', trim(scripts(i)), '` ***'
-    end do
   end subroutine catalyst_init
   !
   subroutine catalyst_begin_step(time,istep)

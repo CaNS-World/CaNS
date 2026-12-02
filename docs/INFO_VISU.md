@@ -99,14 +99,9 @@ The steps are as follows:
    ```
 3. Run *CaNS* as usual.
 
-For live visualization, set `catalyst_live = T` in the `&io` namelist, start the ParaView GUI, and choose *Catalyst > Connect...* before running the simulation. This passes the argument `--live` to the Catalyst scripts, and the example scripts then enable Catalyst Live; another script can do the same with:
+For live visualization, set `catalyst_args = '--live'` in the `&io` namelist, start the ParaView GUI, and choose *Catalyst > Connect...* before running the simulation. This passes the argument `--live` to the Catalyst scripts, and the example scripts then enable Catalyst Live; another script can do the same with:
 
-```python
-options = catalyst.Options()
-if '--live' in catalyst.get_args():
-    options.EnableCatalystLive = 1
-    options.CatalystLiveTrigger = 'TimeStep'
-```
+More generally, each entry of `catalyst_args` is one argument: e.g., with `catalyst_args = '--live', '--field', 'Velocity_Y'`, every script receives `['--live', '--field', 'Velocity_Y']` from `catalyst.get_args()` (or an empty list if `catalyst_args` is not set). Since all scripts receive the same arguments, each script should ignore the arguments it does not know, e.g., by using `parse_known_args` from `argparse`.
 
 When several scripts enable Catalyst Live, only one of them connects to the ParaView GUI, but the GUI still shows the pipelines of all the scripts because they share the ParaView session.
 
