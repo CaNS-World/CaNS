@@ -46,7 +46,7 @@ jobs:
         compiler_flags: ${{ matrix.mode.flags }}
         no-rebuild: false
   test:
-    timeout-minutes: 30
+    timeout-minutes: 60 # the debug builds of the longer tests may take more than 30 minutes
     runs-on: ubuntu-latest
     needs: build
     strategy:
