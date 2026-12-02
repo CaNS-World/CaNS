@@ -169,7 +169,7 @@ module mod_initmpi
     conf%halo_comm_backend = cudecomp_h_comm_backend
     conf%transpose_axis_contiguous(:) = .false.
     istat = cudecompGridDescAutotuneOptionsSetDefaults(atune_conf)
-    atune_conf%halo_extents(:) = nh_max
+    atune_conf%halo_extents(:) = min(nh_max,ng(:)) ! (narrower along a direction of fewer cells, not split among tasks)
     atune_conf%halo_periods(:) = periods(:)
     atune_conf%halo_axis = ipencil ! pencils of the halo exchanges
     atune_conf%dtype = cudecomp_real_rp
