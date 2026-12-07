@@ -11,8 +11,8 @@ module mod_bound
   use mod_types
   implicit none
   private
-  integer, parameter :: HALO_LOWER = -1, HALO_NONE = 0, HALO_UPPER = 1
-  public boundp,bounduvw,updt_rhs_b,set_bc,bc_dist
+  integer, parameter :: HALO_LOWER = -1, HALO_NONE = 0, HALO_UPPER = 1, HALO_BOTH = 2
+  public HALO_LOWER,HALO_NONE,HALO_UPPER,HALO_BOTH,boundp,bounduvw,updt_rhs_b,set_bc,bc_dist
   contains
   subroutine bounduvw(cbc,n,nh,nh_g,bc,nb,is_bound,dl,dzc,dzf,u,v,w,keep_norm_values,halos_norm,halos_tang)
     !
@@ -114,34 +114,40 @@ module mod_bound
 #endif
     !
     if(is_bound(0,1)) then
-      if(apply_norm_bc(0,1)) call set_bc(cbc(0,1,1),0,1,nh,.false.,bc(0,1,1),drf(:,0,1),u)
+      if(apply_norm_bc(0,1).or.(nh > 1.and.cbc(0,1,1) /= 'P')) &
+                             call set_bc(cbc(0,1,1),0,1,nh,.false.,bc(0,1,1),drf(:,0,1),u,.not.apply_norm_bc(0,1))
                              call set_bc(cbc(0,1,2),0,1,nh,.true. ,bc(0,1,2),drc(:,0,1),v)
                              call set_bc(cbc(0,1,3),0,1,nh,.true. ,bc(0,1,3),drc(:,0,1),w)
     end if
     if(is_bound(1,1)) then
-      if(apply_norm_bc(1,1)) call set_bc(cbc(1,1,1),1,1,nh,.false.,bc(1,1,1),drf(:,1,1),u)
+      if(apply_norm_bc(1,1).or.(nh > 1.and.cbc(1,1,1) /= 'P')) &
+                             call set_bc(cbc(1,1,1),1,1,nh,.false.,bc(1,1,1),drf(:,1,1),u,.not.apply_norm_bc(1,1))
                              call set_bc(cbc(1,1,2),1,1,nh,.true. ,bc(1,1,2),drc(:,1,1),v)
                              call set_bc(cbc(1,1,3),1,1,nh,.true. ,bc(1,1,3),drc(:,1,1),w)
     end if
     if(is_bound(0,2)) then
                              call set_bc(cbc(0,2,1),0,2,nh,.true. ,bc(0,2,1),drc(:,0,2),u)
-      if(apply_norm_bc(0,2)) call set_bc(cbc(0,2,2),0,2,nh,.false.,bc(0,2,2),drf(:,0,2),v)
+      if(apply_norm_bc(0,2).or.(nh > 1.and.cbc(0,2,2) /= 'P')) &
+                             call set_bc(cbc(0,2,2),0,2,nh,.false.,bc(0,2,2),drf(:,0,2),v,.not.apply_norm_bc(0,2))
                              call set_bc(cbc(0,2,3),0,2,nh,.true. ,bc(0,2,3),drc(:,0,2),w)
     end if
     if(is_bound(1,2)) then
                              call set_bc(cbc(1,2,1),1,2,nh,.true. ,bc(1,2,1),drc(:,1,2),u)
-      if(apply_norm_bc(1,2)) call set_bc(cbc(1,2,2),1,2,nh,.false.,bc(1,2,2),drf(:,1,2),v)
+      if(apply_norm_bc(1,2).or.(nh > 1.and.cbc(1,2,2) /= 'P')) &
+                             call set_bc(cbc(1,2,2),1,2,nh,.false.,bc(1,2,2),drf(:,1,2),v,.not.apply_norm_bc(1,2))
                              call set_bc(cbc(1,2,3),1,2,nh,.true. ,bc(1,2,3),drc(:,1,2),w)
     end if
     if(is_bound(0,3)) then
                              call set_bc(cbc(0,3,1),0,3,nh,.true. ,bc(0,3,1),drc(:,0,3),u)
                              call set_bc(cbc(0,3,2),0,3,nh,.true. ,bc(0,3,2),drc(:,0,3),v)
-      if(apply_norm_bc(0,3)) call set_bc(cbc(0,3,3),0,3,nh,.false.,bc(0,3,3),drf(:,0,3),w)
+      if(apply_norm_bc(0,3).or.(nh > 1.and.cbc(0,3,3) /= 'P')) &
+                             call set_bc(cbc(0,3,3),0,3,nh,.false.,bc(0,3,3),drf(:,0,3),w,.not.apply_norm_bc(0,3))
     end if
     if(is_bound(1,3)) then
                              call set_bc(cbc(1,3,1),1,3,nh,.true. ,bc(1,3,1),drc(:,1,3),u)
                              call set_bc(cbc(1,3,2),1,3,nh,.true. ,bc(1,3,2),drc(:,1,3),v)
-      if(apply_norm_bc(1,3)) call set_bc(cbc(1,3,3),1,3,nh,.false.,bc(1,3,3),drf(:,1,3),w)
+      if(apply_norm_bc(1,3).or.(nh > 1.and.cbc(1,3,3) /= 'P')) &
+                             call set_bc(cbc(1,3,3),1,3,nh,.false.,bc(1,3,3),drf(:,1,3),w,.not.apply_norm_bc(1,3))
     end if
     !
     ! refresh normal halos after imposing upper physical boundary values
@@ -271,10 +277,11 @@ module mod_bound
     end if
   end function bc_dist
   !
-  subroutine set_bc(ctype,ibound,idir,nh,centered,rvalue,dr,p)
+  subroutine set_bc(ctype,ibound,idir,nh,centered,rvalue,dr,p,keep_bnode)
     !
     ! imposes a boundary condition on the `nh` ghost layers of `p` next to boundary
-    ! `ibound` of direction `idir`, and on the boundary node of a non-centered variable;
+    ! `ibound` of direction `idir`, and on the boundary node of a non-centered variable
+    ! (unless `keep_bnode` is true, which leaves the boundary node untouched);
     ! the ghost values mirror the interior about the boundary:
     !
     ! - Dirichlet: p(ghost) = 2*rvalue - p(mirror); p(boundary node) = rvalue;
@@ -294,13 +301,17 @@ module mod_bound
     real(rp), intent(in) :: rvalue
     real(rp), intent(in), dimension(0:) :: dr
     real(rp), intent(inout), dimension(1-nh:,1-nh:,1-nh:) :: p
+    logical , intent(in), optional :: keep_bnode
     real(rp) :: factor,sgn,factor_b,sgn_b
     integer  :: n,dh,ig,im,l
-    logical  :: is_with_bnode
+    logical  :: is_with_bnode,keep_bnode_
     integer  :: i,j,k
     !
     n = size(p,idir) - 2*nh
+    keep_bnode_ = .false.
+    if(present(keep_bnode)) keep_bnode_ = keep_bnode
     do dh=0,nh-1
+      if(keep_bnode_.and.(.not.centered).and.(ibound == 0).and.(dh == 0)) cycle
       is_with_bnode = .false.
       !
       ! index `ig` of the ghost layer (or boundary node) and index `im` of its mirror (or source) layer
@@ -334,7 +345,7 @@ module mod_bound
             ig = 0-dh  ; im = max(dh,1) ! `dh = 0` -> boundary node
           else
             ig = n+1+dh; im = n-1-dh; l = dh+1
-            is_with_bnode = dh == 0
+            is_with_bnode = (dh == 0).and.(.not.keep_bnode_)
           end if
         end if
         if(ctype == 'D') then
