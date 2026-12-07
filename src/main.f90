@@ -30,7 +30,7 @@ program cans
   use, intrinsic :: ieee_arithmetic, only: is_nan => ieee_is_nan
   use mpi
   use decomp_2d
-  use mod_bound          , only: boundp,bounduvw,updt_rhs_b
+  use mod_bound          , only: HALO_NONE,HALO_UPPER,HALO_BOTH,boundp,bounduvw,updt_rhs_b
   use mod_chkdiv         , only: chkdiv
   use mod_chkdt          , only: chkdt
   use mod_common_mpi     , only: myid,ierr,dinfo_dtdma
@@ -126,6 +126,7 @@ program cans
   real(rp) :: meanvelu,meanvelv,meanvelw
   real(rp), dimension(3) :: dpdl
   logical , dimension(3) :: is_forced_rk
+  integer , dimension(2) :: halos_correc
   !
   type(scalar), target, allocatable, dimension(:) :: scalars
   type(scalar), pointer :: s
@@ -452,6 +453,7 @@ program cans
   dti = 1./dt
   kill = .false.
   is_forced_rk(:) = is_forced(:).and..not.is_bulk_forcing_wall_shear
+  halos_correc(:) = merge(HALO_BOTH,[HALO_UPPER,HALO_NONE],nh_v > nh_p)
   tau(:,:,:) = 0.
   !
   ! main loop
@@ -511,7 +513,7 @@ program cans
                   .not.is_impdiff)
       call boundp(cbcpre,n,nh_p,nh_g,bcpre,nb,is_bound,dl,dzc,pp)
       call correc(n,nh_v,nh_p,nh_g,dli,dzci,dtrk,pp,u,v,w)
-      call bounduvw(cbcvel,n,nh_v,nh_g,bcvel,nb,is_bound,dl,dzc,dzf,u,v,w,.true.,1,0)
+      call bounduvw(cbcvel,n,nh_v,nh_g,bcvel,nb,is_bound,dl,dzc,dzf,u,v,w,.true.,halos_correc(1),halos_correc(2))
       call updatep(n,nh_p,nh_g,dli,dzci,dzfi,alpha,pp,p)
       call boundp(cbcpre,n,nh_p,nh_g,bcpre,nb,is_bound,dl,dzc,p,1)
     end do
