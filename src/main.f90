@@ -70,6 +70,11 @@ program cans
                                  is_poisson_dtdma, &
                                  is_mask_divergence_check, &
                                  nh_v,nh_p,nh_s,nh_g
+#if defined(_USE_CATALYST)
+  use mod_param          , only: is_use_catalyst,catalyst_script,catalyst_args,icatalyst,tcatalyst
+  use mod_catalyst       , only: catalyst_init,catalyst_begin_step,catalyst_end_step,catalyst_finalize, &
+                                 catalyst_visu_1d,catalyst_visu_2d,catalyst_visu_3d
+#endif
   use mod_sanity         , only: test_sanity_input,test_sanity_solver
   use mod_scal           , only: scalar,initialize_scalars,bulk_forcing_s
   use mod_solve_helmholtz, only: solve_helmholtz,rhs_bound
@@ -382,6 +387,9 @@ program cans
     write(scalnum,'(i3.3)') iscal
     io_vars(4+iscal)%arr => scalars(iscal)%val; c_io_vars(4+iscal) = 's_'//scalnum
   end do
+#if defined(_USE_CATALYST)
+  if(is_use_catalyst) call catalyst_init(catalyst_script,catalyst_args)
+#endif
   !
   is_dtdma_update_p = .true.
   !
@@ -443,6 +451,15 @@ program cans
   if(is_output_due(istep,iout2d,tout2d,time,time,restart)) then
     include 'out2d.h90'
   end if
+#if defined(_USE_CATALYST)
+  if(is_use_catalyst .and. is_output_due(istep,icatalyst,tcatalyst,time,time,restart)) then
+    call catalyst_begin_step(time,istep)
+    include 'out1d_catalyst.h90'
+    include 'out2d_catalyst.h90'
+    include 'out3d_catalyst.h90'
+    call catalyst_end_step()
+  end if
+#endif
   if(is_output_due(istep,iout3d,tout3d,time,time,restart)) then
     include 'out3d.h90'
   end if
@@ -607,6 +624,20 @@ program cans
       end do
       include 'out2d.h90'
     end if
+#if defined(_USE_CATALYST)
+    if(is_use_catalyst .and. is_output_due(istep,icatalyst,tcatalyst,time_start,time)) then
+      !$acc wait
+      !$acc update self(u,v,w,p)
+      do iscal=1,nscal
+        !$acc update self(scalars(iscal)%val)
+      end do
+      call catalyst_begin_step(time,istep)
+      include 'out1d_catalyst.h90'
+      include 'out2d_catalyst.h90'
+      include 'out3d_catalyst.h90'
+      call catalyst_end_step()
+    end if
+#endif
     if(is_output_due(istep,iout3d,tout3d,time_start,time)) then
       !$acc wait
       !$acc update self(u,v,w,p)
@@ -701,6 +732,9 @@ program cans
     call fftend(arrplanv)
     call fftend(arrplanw)
   end if
+#if defined(_USE_CATALYST)
+  if(is_use_catalyst) call catalyst_finalize()
+#endif
   if(myid == 0.and.(.not.kill)) print*, '*** Fim ***'
   call decomp_2d_finalize
 #if defined(_OPENACC)
