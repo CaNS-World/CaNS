@@ -198,7 +198,8 @@ module mod_initmpi
     gd_poi%abs_reorder(:,:,1) = 0
     gd_poi%abs_reorder(:,:,2) = 2
     if(is_poisson_dtdma) then
-      call diezDecompGridDescCreate(gd_dtdma,dims,[ng(1),ng(2),2*dims(2)],[ng(1),ng(2),2*dims(2)],[.false.,.false.,.false.],periods,ipencil)
+      call diezDecompGridDescCreate(gd_dtdma,dims,[ng(1),ng(2),2*dims(2)],[ng(1),ng(2),2*dims(2)], &
+                                    [.false.,.false.,.false.],periods,ipencil)
     end if
     is_axis_contiguous(:) = .true.; is_axis_contiguous(ipencil) = .false.
     call diezdecompGridDescCreate(gd_poi_io,dims,ng,ng,is_axis_contiguous,periods,ipencil)

@@ -14,7 +14,7 @@ module mod_solver
   private
   public solver,solver_gaussel_z
   contains
-  subroutine solver(n,nh,ng,arrplan,normfft,lambdaxy,a,b,c,bc,c_or_f,p,is_dtdma_update,aa_z,cc_z,is_cache_aux)
+  subroutine solver(n,nh,ng,arrplan,normfft,lambdaxy,a,b,c,bc,c_or_f,is_singular,p,is_dtdma_update,aa_z,cc_z,is_cache_aux)
     !
     ! note: some of the transposes below are suboptimal in slab decompositions,
     ! as they would be a no-op if done in-place (e.g., `px = py` for xy slabs)
@@ -28,6 +28,7 @@ module mod_solver
     real(rp), intent(in), dimension(:) :: a,b,c
     character(len=1), dimension(0:1,3), intent(in) :: bc
     character(len=1), intent(in), dimension(3) :: c_or_f
+    logical , intent(in) :: is_singular ! .true. for a Poisson problem without Dirichlet BCs
     real(rp), intent(inout), dimension(1-nh:,1-nh:,1-nh:) :: p
     logical , intent(inout), optional :: is_dtdma_update
     real(rp), intent(inout), dimension(:,:,:), optional :: aa_z,cc_z
@@ -37,7 +38,7 @@ module mod_solver
     integer :: q,idir
     logical :: is_periodic_z,is_mixed(2)
     integer, dimension(3) :: n_z,hi_z
-    logical :: is_dtdma_update_
+    logical :: is_dtdma_update_,is_pinned
     real(rp) :: norm
     !
     norm = normfft
@@ -88,14 +89,19 @@ module mod_solver
     !
     q = merge(1,0,(c_or_f(3) == 'f').and.(bc(1,3) /= 'P').and.(hi_z(3) == ng(3)))
     is_periodic_z = bc(0,3)//bc(1,3) == 'PP'
+    !
+    ! the last equation of a singular problem is pinned by the task that holds it
+    !
+    is_pinned = is_singular.and.(hi_z(3) == ng(3))
     if(.not.is_poisson_dtdma) then
       call transpose_y_to_z(py,pz)
       !
-      call gaussel(n_z(1),n_z(2),n_z(3)-q,0,a,b,c,is_periodic_z,norm,pz,lambdaxy,is_cache_aux)
+      call gaussel(n_z(1),n_z(2),n_z(3)-q,0,a,b,c,is_periodic_z,norm,pz,lambdaxy,is_pinned,is_cache_aux)
       !
       call transpose_z_to_y(pz,py)
     else
-      call gaussel_dtdma(n_z(1),n_z(2),n_z(3)-q,0,a,b,c,is_periodic_z,norm,py,lambdaxy,is_dtdma_update_,aa_z,cc_z)
+      call gaussel_dtdma(n_z(1),n_z(2),n_z(3)-q,0,a,b,c,is_periodic_z,norm,py,lambdaxy,is_pinned, &
+                         is_dtdma_update_,aa_z,cc_z)
       if(present(is_dtdma_update)) is_dtdma_update = is_dtdma_update_
     end if
     pfft => py
@@ -139,7 +145,10 @@ module mod_solver
     end select
   end subroutine solver
   !
-  subroutine gaussel(nx,ny,n,nh,a,b,c,is_periodic,norm,p,lambdaxy,is_cache_aux)
+  subroutine gaussel(nx,ny,n,nh,a,b,c,is_periodic,norm,p,lambdaxy,is_pinned,is_cache_aux)
+    !
+    ! is_pinned -> replace the last equation of the constant mode (`lambdaxy` = 0) by `p` = 0
+    !
     implicit none
     integer , intent(in) :: nx,ny,n,nh
     real(rp), intent(in), dimension(:) :: a,b,c
@@ -147,27 +156,28 @@ module mod_solver
     real(rp), intent(in) :: norm
     real(rp), intent(inout), dimension(1-nh:,1-nh:,1-nh:) :: p
     real(rp), intent(in), dimension(nx,ny), optional :: lambdaxy
-    logical , intent(in), optional :: is_cache_aux
+    logical , intent(in), optional :: is_pinned,is_cache_aux
     real(rp), allocatable, dimension(:,:,:) :: d
     real(rp), allocatable, dimension(:,:,:), save :: p2
     logical, save :: is_aux_cached = .false.
-    logical :: is_aux_reuse
-    real(rp) :: den,pivot_tol,z
+    logical :: is_aux_reuse,is_pinned_
+    real(rp) :: z
     integer :: i,j,k,nn
+    !
+    is_pinned_ = .false.
+    if(present(is_pinned)) is_pinned_ = is_pinned
     !
     ! a single periodic point has no Z Laplacian
     !
     if(is_periodic.and.(n == 1)) then
       if(present(lambdaxy)) then
-        !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(shared) PRIVATE(den,pivot_tol)
+        !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(shared)
         do j=1,ny
           do i=1,nx
-            den = b(1) + lambdaxy(i,j)
-            pivot_tol = epsilon(den)*max(abs(b(1)),abs(lambdaxy(i,j)))
-            if(abs(den) <= pivot_tol) then
-              p(i,j,1) = 0.
+            if(is_pinned_.and.(lambdaxy(i,j) == 0._rp)) then
+              p(i,j,1) = 0._rp
             else
-              p(i,j,1) = p(i,j,1)*norm/den
+              p(i,j,1) = p(i,j,1)*norm/(b(1) + lambdaxy(i,j))
             end if
           end do
         end do
@@ -205,20 +215,17 @@ module mod_solver
       end do
       !
       do k=2,nn
-        !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(shared) PRIVATE(den,pivot_tol,z)
+        !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(shared) PRIVATE(z)
         do j=1,ny
           do i=1,nx
-            den = b(k) + lambdaxy(i,j) - a(k)*d(i,j,k-1)
             !
-            ! pin the constant pressure mode instead of regularizing its
-            ! singular final equation
+            ! pin the constant pressure mode
             !
-            pivot_tol = epsilon(den)*max(abs(b(k)+lambdaxy(i,j)),abs(a(k)*d(i,j,k-1)))
-            if((k == nn).and.(abs(den) <= pivot_tol)) then
+            if(is_pinned_.and.(k == n).and.(lambdaxy(i,j) == 0._rp)) then
               d(i,j,k) = 0._rp
               p(i,j,k) = 0._rp
             else
-              z = 1._rp/den
+              z = 1._rp/(b(k) + lambdaxy(i,j) - a(k)*d(i,j,k-1))
               d(i,j,k) = c(k)*z
               p(i,j,k) = (p(i,j,k)*norm - a(k)*p(i,j,k-1))*z
             end if
@@ -339,16 +346,14 @@ module mod_solver
       ! solve for the periodic closure value and correct the interior solution
       !
       if(present(lambdaxy)) then
-        !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(shared) PRIVATE(den,pivot_tol)
+        !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(shared)
         do j=1,ny
           do i=1,nx
-            den = b(nn+1) + lambdaxy(i,j) + c(nn+1)*p2(i,j,1) + a(nn+1)*p2(i,j,nn)
-            pivot_tol = epsilon(den)*max(abs(b(nn+1)+lambdaxy(i,j)), &
-                                         abs(c(nn+1)*p2(i,j,1)+a(nn+1)*p2(i,j,nn)))
-            if(abs(den) <= pivot_tol) then
+            if(is_pinned_.and.(lambdaxy(i,j) == 0._rp)) then
               p(i,j,nn+1) = 0._rp
             else
-              p(i,j,nn+1) = (p(i,j,nn+1)*norm - c(nn+1)*p(i,j,1) - a(nn+1)*p(i,j,nn))/den
+              p(i,j,nn+1) = (p(i,j,nn+1)*norm        - c(nn+1)*p( i,j,1) - a(nn+1)*p( i,j,nn)) / &
+                            (b(nn+1) + lambdaxy(i,j) + c(nn+1)*p2(i,j,1) + a(nn+1)*p2(i,j,nn))
             end if
           end do
         end do
@@ -375,9 +380,11 @@ module mod_solver
     end if
   end subroutine gaussel
   !
-  subroutine gaussel_dtdma(nx,ny,n,nh,a,b,c,is_periodic,norm,p,lambdaxy,is_update,aa_z_save,cc_z_save)
+  subroutine gaussel_dtdma(nx,ny,n,nh,a,b,c,is_periodic,norm,p,lambdaxy,is_pinned,is_update,aa_z_save,cc_z_save)
     !
     ! distributed TDMA solver
+    !
+    ! is_pinned -> replace the last equation of the constant mode (`lambdaxy` = 0) by `p` = 0
     !
     use mod_common_mpi, only: dinfo_dtdma
     !
@@ -388,18 +395,20 @@ module mod_solver
     real(rp), intent(in) :: norm
     real(rp), intent(inout), dimension(1-nh:,1-nh:,1-nh:) :: p
     real(rp), intent(in), dimension(:,:), optional :: lambdaxy
+    logical , intent(in), optional :: is_pinned
     logical , intent(inout), optional :: is_update
     real(rp), intent(inout), dimension(:,:,:), optional :: aa_z_save,cc_z_save
     real(rp),              dimension(nx,ny,n) :: aa,cc
     real(rp), allocatable, dimension(: ,: ,:) :: aa_y,cc_y,pp_y,aa_z,cc_z,pp_z
     real(rp), allocatable, dimension(: ,: ,:) :: pp_z_2,cc_z_0
-    real(rp) :: z,zz(2),bb(n),den,pivot_tol
+    real(rp) :: z,zz(2),bb(n)
     integer :: i,j,k
     integer , dimension(3) :: nr_z
     integer :: nx_r,ny_r,nn
-    logical :: is_present_lambdaxy
+    logical :: is_pinned_
     !
-    is_present_lambdaxy = present(lambdaxy)
+    is_pinned_ = .false.
+    if(present(is_pinned)) is_pinned_ = is_pinned
     nr_z(:) = dinfo_dtdma%zsz(:)
     allocate(aa_y(nx,ny,2), &
              cc_y(nx,ny,2), &
@@ -451,6 +460,14 @@ module mod_solver
             p(i,j,1) = (p(i,j,1)-cc(i,j,1)*p(i,j,2))*z
             aa(i,j,1) = aa(i,j,1)*z
             cc(i,j,1) = -cc(i,j,1)*cc(i,j,2)*z
+          end if
+          !
+          ! pin the constant pressure mode here, as the reduced systems have another (i,j) distribution
+          !
+          if(is_pinned_.and.(lambdaxy(i,j) == 0._rp)) then
+            aa(i,j,n) = 0._rp
+            cc(i,j,n) = 0._rp
+            p( i,j,n) = 0._rp
           end if
           !
           ! gather reduced systems
@@ -532,21 +549,14 @@ module mod_solver
       nn = nn-1
       cc_z_0(:,:,:) = cc_z(:,:,:)
     end if
-    !$OMP PARALLEL DEFAULT(shared) PRIVATE(z,den,pivot_tol)
+    !$OMP PARALLEL DEFAULT(shared) PRIVATE(z)
     !$OMP DO COLLAPSE(2)
     do j=1,ny_r
       do i=1,nx_r
         do k=2,nn
-          den = 1._rp - aa_z(i,j,k)*cc_z(i,j,k-1)
-          pivot_tol = epsilon(den)*max(1._rp,abs(aa_z(i,j,k)*cc_z(i,j,k-1)))
-          if(is_present_lambdaxy.and.(k == nn).and.(abs(den) <= pivot_tol)) then ! pin the constant pressure mode
-            pp_z(i,j,k) = 0._rp
-            cc_z(i,j,k) = 0._rp
-          else
-            z = 1._rp/den
-            pp_z(i,j,k) = (pp_z(i,j,k)-aa_z(i,j,k)*pp_z(i,j,k-1))*z
-            cc_z(i,j,k) = cc_z(i,j,k)*z
-          end if
+          z = 1._rp/(1._rp - aa_z(i,j,k)*cc_z(i,j,k-1))
+          pp_z(i,j,k) = (pp_z(i,j,k)-aa_z(i,j,k)*pp_z(i,j,k-1))*z
+          cc_z(i,j,k) = cc_z(i,j,k)*z
         end do
         do k=nn-1,1,-1
           pp_z(i,j,k) = pp_z(i,j,k) - cc_z(i,j,k)*pp_z(i,j,k+1)
@@ -556,7 +566,7 @@ module mod_solver
     !$OMP END PARALLEL
     if(is_periodic) then
       associate(cc_z => cc_z_0)
-      !$OMP PARALLEL DEFAULT(shared) PRIVATE(z,den,pivot_tol)
+      !$OMP PARALLEL DEFAULT(shared) PRIVATE(z)
       !$OMP DO COLLAPSE(2)
       do j=1,ny_r
         do i=1,nx_r
@@ -573,13 +583,8 @@ module mod_solver
           do k=nn-1,1,-1
             pp_z_2(i,j,k) = pp_z_2(i,j,k) - cc_z(i,j,k)*pp_z_2(i,j,k+1)
           end do
-          den = 1._rp + cc_z(i,j,nn+1)*pp_z_2(i,j,1) + aa_z(i,j,nn+1)*pp_z_2(i,j,nn)
-          pivot_tol = epsilon(den)*max(1._rp,abs(cc_z(i,j,nn+1)*pp_z_2(i,j,1)+aa_z(i,j,nn+1)*pp_z_2(i,j,nn)))
-          if(is_present_lambdaxy.and.(abs(den) <= pivot_tol)) then
-            pp_z(i,j,nn+1) = 0._rp
-          else
-            pp_z(i,j,nn+1) = (pp_z(i,j,nn+1)-cc_z(i,j,nn+1)*pp_z(i,j,1)-aa_z(i,j,nn+1)*pp_z(i,j,nn))/den
-          end if
+          pp_z(i,j,nn+1) = (pp_z(i,j,nn+1) - cc_z(i,j,nn+1)*pp_z(  i,j,1) - aa_z(i,j,nn+1)*pp_z(  i,j,nn)) / &
+                           (1._rp          + cc_z(i,j,nn+1)*pp_z_2(i,j,1) + aa_z(i,j,nn+1)*pp_z_2(i,j,nn))
           do k=1,nn
             pp_z(i,j,k) = pp_z(i,j,k) + pp_z_2(i,j,k)*pp_z(i,j,nn+1)
           end do

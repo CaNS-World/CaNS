@@ -69,7 +69,7 @@ module mod_solve_helmholtz
     end do
     !
     if(.not.is_impdiff_1d) then
-      call solver(n,nh,ng,arrplan,normfft*alphai,lambdaxy,a,bb,c,cbc,c_or_f,p)
+      call solver(n,nh,ng,arrplan,normfft*alphai,lambdaxy,a,bb,c,cbc,c_or_f,.false.,p)
     else
       call solver_gaussel_z(n,nh,ng,hi,a,bb,c,cbc(:,3),c_or_f,alphai,p)
     end if
