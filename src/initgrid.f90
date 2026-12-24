@@ -46,7 +46,7 @@ module mod_initgrid
     zf(0) = 0.
     if(.not.is_gridpoint_natural_channel) then
       do k=1,n
-        z0  = (k-0.)/(1.*n)
+        z0  = real(k,rp)/real(n,rp)
         call gridpoint(gr,z0,zf(k))
       end do
     else
