@@ -195,7 +195,8 @@ module mod_solver_gpu
         end do
       end block
       !
-      call gaussel_dtdma_gpu(n_z_0(1),n_z_0(2),n_z_0(3)-q,lo_z_0(3),0,a,b,c,is_periodic_z,norm,pz,work,pz_aux_1,is_dtdma_update_,lambdaxy,aa_z,cc_z)
+      call gaussel_dtdma_gpu(n_z_0(1),n_z_0(2),n_z_0(3)-q,lo_z_0(3),0,a,b,c,is_periodic_z,norm,pz,work,pz_aux_1, &
+                             is_dtdma_update_,lambdaxy,aa_z,cc_z)
       if(present(is_dtdma_update)) is_dtdma_update = is_dtdma_update_
       !
       block
