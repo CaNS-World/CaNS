@@ -17,7 +17,7 @@ runs:
     - name: Get Python
       uses: actions/setup-python@v7
       with:
-        python-version: 3.13
+        python-version: 3.14
 
     - name: Get Python packages for testing
       if: ${{ inputs.test_name != 'poisson' }}
