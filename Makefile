@@ -89,8 +89,8 @@ run: $(EXE)
 $(OBJS): $(BUILD_DIR)/%.o: $(SRCS_DIR)/%
 	$(FC) $(FFLAGS) $(CPP) $(DEFINES) $(INCS) $(FFLAGS_MOD_DIR)$(BUILD_DIR) -c -o $@ $<
 
-# Process the Fortran source for module dependencies
-$(DEPS):
+# Process the Fortran source for module dependencies, again whenever a source file changes or is added
+$(DEPS): $(SRCS) $(GD)
 	@mkdir -p $(BUILD_DIR)
 	@echo '# This file contains the module dependencies' > $(DEPS)
 	@$(foreach file, $(SRCS), $(GD) $(file) >> $(DEPS))

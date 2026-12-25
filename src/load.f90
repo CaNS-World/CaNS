@@ -232,13 +232,17 @@ contains
     end select
   end subroutine load_all_mpiio
   !
-  subroutine io_field(io,fh,ng,nh,lo,hi,disp,var)
+  subroutine io_field(io,fh,ng,nh,lo,hi,disp,var,is_ok)
+    !
+    ! is_ok -> set to .false. if the data could not be written
+    !
     implicit none
     character(len=1), intent(in)                 :: io
     integer , intent(in)                         :: fh
     integer , intent(in), dimension(3)           :: ng,nh,lo,hi
     integer(kind=MPI_OFFSET_KIND), intent(inout) :: disp
     real(rp), dimension(lo(1)-nh(1):,lo(2)-nh(2):,lo(3)-nh(3):) :: var ! best skip intent() attribute here
+    logical , intent(inout), optional :: is_ok
     integer , dimension(3) :: n
     integer , dimension(3) :: sizes,subsizes,starts
     integer :: type_glob,type_loc
@@ -260,6 +264,7 @@ contains
     case('w')
       call MPI_FILE_SET_VIEW(fh,disp,MPI_REAL_RP,type_glob,'native',MPI_INFO_NULL,ierr)
       call MPI_FILE_WRITE_ALL(fh,var,1,type_loc,MPI_STATUS_IGNORE,ierr)
+      if(present(is_ok)) is_ok = is_ok.and.ierr == MPI_SUCCESS
     end select
     disp = disp+product(int(ng(:),MPI_OFFSET_KIND))*f_sizeof(1._rp)
     call MPI_TYPE_FREE(type_glob,ierr)
@@ -477,9 +482,11 @@ contains
   end subroutine transpose_to_or_from_x_gpu
 #endif
 #endif
-  subroutine load_one(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g,is_check_time)
+  subroutine load_one(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g,is_check_time,is_written)
     !
     ! dispatches single-field restart I/O to the selected backend
+    !
+    ! is_written -> whether the file was written completely (checked with MPI-I/O only)
     !
     implicit none
     character(len=1), intent(in) :: io
@@ -495,11 +502,13 @@ contains
     real(rp), intent(inout), dimension(1-nh_g:), optional :: y_g
     real(rp), intent(inout), dimension(1-nh_g:), optional :: z_g
     logical , intent(in   ), optional :: is_check_time
+    logical , intent(  out), optional :: is_written
     integer :: file_type
     real(rp) :: time_in
     integer  :: istep_in
     logical  :: is_check
     !
+    if(present(is_written)) is_written = .true.
     is_check = .false.
     if(present(is_check_time)) is_check = is_check_time.and.io == 'r'
     if(is_check) then
@@ -509,7 +518,7 @@ contains
     file_type = fetch_file_type(filename)
     select case(file_type)
     case(FILETYPE_MPIIO)
-      call load_one_mpiio(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g)
+      call load_one_mpiio(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g,is_written)
 #if defined(_USE_HDF5)
     case(FILETYPE_HDF5)
       call load_one_hdf5(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g)
@@ -519,7 +528,7 @@ contains
       call load_one_adios2(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g)
 #endif
     case default
-      call load_one_mpiio(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g)
+      call load_one_mpiio(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g,is_written)
     end select
     if(is_check) then
       if(istep /= istep_in.or.abs(time-time_in) > 0.) then
@@ -532,9 +541,11 @@ contains
     end if
   end subroutine load_one
   !
-  subroutine load_one_mpiio(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g)
+  subroutine load_one_mpiio(io,filename,comm,ng,nh,nh_g,lo,hi,p,varname,time,istep,x_g,y_g,z_g,is_written)
     !
     ! reads/writes a restart file for a single field
+    !
+    ! is_written -> whether the file was written completely
     !
     implicit none
     character(len=1), intent(in) :: io
@@ -549,7 +560,9 @@ contains
     real(rp), intent(inout), dimension(1-nh_g:), optional :: x_g
     real(rp), intent(inout), dimension(1-nh_g:), optional :: y_g
     real(rp), intent(inout), dimension(1-nh_g:), optional :: z_g
+    logical , intent(  out), optional :: is_written
     real(rp), dimension(2) :: fldinfo
+    logical :: is_ok
     integer :: fh
     integer :: nreals_myid
     integer(kind=MPI_OFFSET_KIND) :: filesize,disp,good
@@ -622,11 +635,12 @@ contains
       !
       call MPI_FILE_OPEN(comm,filename, &
                          MPI_MODE_CREATE+MPI_MODE_WRONLY,MPI_INFO_NULL,fh,ierr)
+      is_ok = ierr == MPI_SUCCESS
       filesize = 0_MPI_OFFSET_KIND
       call MPI_FILE_SET_SIZE(fh,filesize,ierr)
       disp = 0_MPI_OFFSET_KIND
 #if !defined(_DECOMP_X_IO)
-      call io_field(io,fh,ng,nh,lo,hi,disp,p)
+      call io_field(io,fh,ng,nh,lo,hi,disp,p,is_ok)
 #else
       block
         !
@@ -648,7 +662,7 @@ contains
                    tmp_z(zstart(1):zend(1),zstart(2):zend(2),zstart(3):zend(3)))
         end select
         call transpose_to_or_from_x(io,ipencil,nh,p,tmp_x,tmp_y,tmp_z)
-        call io_field(io,fh,ng,[0,0,0],lo,hi,disp,tmp_x)
+        call io_field(io,fh,ng,[0,0,0],lo,hi,disp,tmp_x,is_ok)
         deallocate(tmp_x,tmp_y,tmp_z)
       end block
 #endif
@@ -658,8 +672,23 @@ contains
         nreals_myid = 0
         if(myid == 0) nreals_myid = 2
         call MPI_FILE_WRITE(fh,fldinfo,nreals_myid,MPI_REAL_RP,MPI_STATUS_IGNORE,ierr)
+        is_ok = is_ok.and.ierr == MPI_SUCCESS
+        disp = disp+2*f_sizeof(1._rp)
       end if
       call MPI_FILE_CLOSE(fh,ierr)
+      is_ok = is_ok.and.ierr == MPI_SUCCESS
+      if(present(is_written)) then
+        !
+        ! check the file size too, as a failed collective write does not always return an error;
+        ! the file is opened again for this, such that all tasks see what the others wrote
+        !
+        call MPI_FILE_OPEN(comm,filename, &
+                           MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
+        call MPI_FILE_GET_SIZE(fh,filesize,ierr)
+        is_ok = is_ok.and.ierr == MPI_SUCCESS.and.filesize == disp
+        call MPI_FILE_CLOSE(fh,ierr)
+        call MPI_ALLREDUCE(is_ok,is_written,1,MPI_LOGICAL,MPI_LAND,comm,ierr)
+      end if
     end select
   end subroutine load_one_mpiio
   !
