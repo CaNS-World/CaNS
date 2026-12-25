@@ -115,8 +115,8 @@ contains
     character(*), intent(in) :: timer_name
     integer         , intent(in   ), optional :: nvtx_id_fix     ! if <= 0, only label and no color
     character(len=1), intent(in   ), optional :: nvtx_color      ! g/b/y/m/c/r/w following matplotlib's convention
-    integer         , intent(inout), optional :: nvtx_id_inc     ! to increment the id, e.g.: call timer_tic(name,nvtx_id_inc=i_nvtx)
-    integer         , intent(in   ), optional :: nvtx_gpu_stream ! to optionally sync host/device over a stream/queue (asynchronous if < 0)
+    integer         , intent(inout), optional :: nvtx_id_inc     ! to increment the id, e.g., timer_tic(name,nvtx_id_inc=i_nvtx)
+    integer         , intent(in   ), optional :: nvtx_gpu_stream ! to sync host/device over a stream/queue (asynchronous if < 0)
 #if defined(_OPENACC)
     integer(acc_handle_kind), intent(in), optional :: cuda_stream
     integer(acc_handle_kind) :: stream_to_use

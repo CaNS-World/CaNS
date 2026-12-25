@@ -33,7 +33,7 @@ module mod_solver_gpu
   private
   public solver_gpu,solver_gaussel_z_gpu
   contains
-  subroutine solver_gpu(n,nh,ng,arrplan,normfft,lambdaxy,a,b,c,bc,c_or_f,p,is_dtdma_update,aa_z,cc_z,is_cache_aux)
+  subroutine solver_gpu(n,nh,ng,arrplan,normfft,lambdaxy,a,b,c,bc,c_or_f,is_singular,p,is_dtdma_update,aa_z,cc_z,is_cache_aux)
     implicit none
     integer , intent(in), dimension(3) :: n,ng
     integer , intent(in)               :: nh
@@ -47,6 +47,7 @@ module mod_solver_gpu
     real(rp), intent(in), dimension(:) :: a,b,c
     character(len=1), dimension(0:1,3), intent(in) :: bc
     character(len=1), intent(in), dimension(3) :: c_or_f
+    logical , intent(in) :: is_singular ! .true. for a Poisson problem without Dirichlet BCs
     real(rp), intent(inout), dimension(1-nh:,1-nh:,1-nh:) :: p
     logical , intent(inout), target, optional :: is_dtdma_update
     real(rp), intent(inout), dimension(:,:,:), optional :: aa_z,cc_z
@@ -58,7 +59,7 @@ module mod_solver_gpu
     integer, dimension(3) :: n_x,n_y,n_z,n_z_0,lo_z_0,hi_z_0,pad_io
     type(cudecompPencilInfo) :: ap_io
     integer :: istat
-    logical :: is_dtdma_update_
+    logical :: is_dtdma_update_,is_pinned
     real(rp) :: norm
     !
     norm = normfft
@@ -165,6 +166,10 @@ module mod_solver_gpu
     !
     q = merge(1,0,(c_or_f(3) == 'f').and.(bc(1,3) /= 'P').and.(hi_z_0(3) == ng(3)))
     is_periodic_z = bc(0,3)//bc(1,3) == 'PP'
+    !
+    ! the last equation of a singular problem is pinned by the task that holds it
+    !
+    is_pinned = is_singular.and.(hi_z_0(3) == ng(3))
     if(.not.is_poisson_dtdma) then
 #if !defined(_USE_DIEZDECOMP)
       !$acc   host_data use_device(     py,pz,work)
@@ -176,7 +181,8 @@ module mod_solver_gpu
       !$acc end   host_data
 #endif
       !
-      call gaussel_gpu(n_z_0(1),n_z_0(2),n_z_0(3)-q,0,a,b,c,is_periodic_z,norm,pz,work,pz_aux_1,lambdaxy,is_cache_aux)
+      call gaussel_gpu(n_z_0(1),n_z_0(2),n_z_0(3)-q,0,a,b,c,is_periodic_z,norm,pz,work,pz_aux_1, &
+                       lambdaxy,is_pinned,is_cache_aux)
       !
 #if !defined(_USE_DIEZDECOMP)
       !$acc   host_data use_device(     pz,py,work)
@@ -208,7 +214,8 @@ module mod_solver_gpu
         end do
       end block
       !
-      call gaussel_dtdma_gpu(n_z_0(1),n_z_0(2),n_z_0(3)-q,lo_z_0(3),0,a,b,c,is_periodic_z,norm,pz,work,pz_aux_1,is_dtdma_update_,lambdaxy,aa_z,cc_z)
+      call gaussel_dtdma_gpu(n_z_0(1),n_z_0(2),n_z_0(3)-q,lo_z_0(3),0,a,b,c,is_periodic_z,norm,pz,work,pz_aux_1, &
+                             is_dtdma_update_,lambdaxy,is_pinned,aa_z,cc_z)
       if(present(is_dtdma_update)) is_dtdma_update = is_dtdma_update_
       !
       block
@@ -304,7 +311,10 @@ module mod_solver_gpu
     end select
   end subroutine solver_gpu
   !
-  subroutine gaussel_gpu(nx,ny,n,nh,a,b,c,is_periodic,norm,p,d,p2,lambdaxy,is_cache_aux)
+  subroutine gaussel_gpu(nx,ny,n,nh,a,b,c,is_periodic,norm,p,d,p2,lambdaxy,is_pinned,is_cache_aux)
+    !
+    ! is_pinned -> replace the last equation of the constant mode (`lambdaxy` = 0) by `p` = 0
+    !
     implicit none
     integer , intent(in) :: nx,ny,n,nh
     real(rp), intent(in), dimension(:) :: a,b,c
@@ -314,26 +324,27 @@ module mod_solver_gpu
     real(rp),                dimension(nx,ny,n) :: d
     real(rp), intent(inout), dimension(nx,ny,n), optional :: p2
     real(rp), intent(in), dimension(:,:), optional :: lambdaxy
-    logical , intent(in), optional :: is_cache_aux
+    logical , intent(in), optional :: is_pinned,is_cache_aux
     logical, save :: is_aux_cached = .false.
-    real(rp) :: den,lxy,pivot_tol,z
+    real(rp) :: lxy,z
     integer :: i,j,k,nn
-    logical :: is_aux_reuse
+    logical :: is_aux_reuse,is_pinned_
+    !
+    is_pinned_ = .false.
+    if(present(is_pinned)) is_pinned_ = is_pinned
     !
     ! a single periodic point has no Z Laplacian
     !
     if(is_periodic.and.(n == 1)) then
       if(present(lambdaxy)) then
-        !$acc parallel     loop gang vector collapse(2) default(present) private(den,pivot_tol) async(1)
-        !$omp target teams loop             collapse(2)                  private(den,pivot_tol)
+        !$acc parallel     loop gang vector collapse(2) default(present) async(1)
+        !$omp target teams loop             collapse(2)
         do j=1,ny
           do i=1,nx
-            den = b(1) + lambdaxy(i,j)
-            pivot_tol = epsilon(den)*max(abs(b(1)),abs(lambdaxy(i,j)))
-            if(abs(den) <= pivot_tol) then
-              p(i,j,1) = 0.
+            if(is_pinned_.and.(lambdaxy(i,j) == 0._rp)) then
+              p(i,j,1) = 0._rp
             else
-              p(i,j,1) = p(i,j,1)*norm/den
+              p(i,j,1) = p(i,j,1)*norm/(b(1) + lambdaxy(i,j))
             end if
           end do
         end do
@@ -355,8 +366,8 @@ module mod_solver_gpu
     nn = n
     if(is_periodic) nn = nn-1
     if(present(lambdaxy)) then
-      !$acc parallel     loop gang vector collapse(2) default(present) private(den,lxy,pivot_tol,z) async(1)
-      !$omp target teams loop             collapse(2)                  private(den,lxy,pivot_tol,z)
+      !$acc parallel     loop gang vector collapse(2) default(present) private(lxy,z) async(1)
+      !$omp target teams loop             collapse(2)                  private(lxy,z)
       do j=1,ny
         do i=1,nx
           lxy = lambdaxy(i,j)
@@ -366,16 +377,14 @@ module mod_solver_gpu
           p(i,j,1) = p(i,j,1)*norm*z
           !$acc loop seq
           do k=2,nn
-            den = b(k) + lxy - a(k)*d(i,j,k-1)
             !
             ! pin the constant pressure mode
             !
-            pivot_tol = epsilon(den)*max(abs(b(k)+lxy),abs(a(k)*d(i,j,k-1)))
-            if((k == nn).and.(abs(den) <= pivot_tol)) then
+            if(is_pinned_.and.(k == n).and.(lxy == 0._rp)) then
               p(i,j,k) = 0._rp
               d(i,j,k) = 0._rp
             else
-              z = 1._rp/den
+              z = 1._rp/(b(k) + lxy - a(k)*d(i,j,k-1))
               p(i,j,k) = (p(i,j,k)*norm-a(k)*p(i,j,k-1))*z
               d(i,j,k) = c(k)*z
             end if
@@ -392,8 +401,8 @@ module mod_solver_gpu
         if(present(is_cache_aux)) is_aux_reuse = is_cache_aux.and.is_aux_cached
         is_aux_cached = .false.
         if(present(is_cache_aux)) is_aux_cached = is_cache_aux
-        !$acc parallel     loop gang vector collapse(2) default(present) private(den,lxy,pivot_tol,z) async(1)
-        !$omp target teams loop             collapse(2)                  private(den,lxy,pivot_tol,z)
+        !$acc parallel     loop gang vector collapse(2) default(present) private(lxy,z) async(1)
+        !$omp target teams loop             collapse(2)                  private(lxy,z)
         do j=1,ny
           do i=1,nx
             lxy = lambdaxy(i,j)
@@ -421,13 +430,11 @@ module mod_solver_gpu
               end do
             end if
             !
-            den = b(nn+1) + lxy + c(nn+1)*p2(i,j,1) + a(nn+1)*p2(i,j,nn)
-            pivot_tol = epsilon(den)*max(abs(b(nn+1)+lxy), &
-                                         abs(c(nn+1)*p2(i,j,1)+a(nn+1)*p2(i,j,nn)))
-            if(abs(den) <= pivot_tol) then
+            if(is_pinned_.and.(lxy == 0._rp)) then
               p(i,j,nn+1) = 0._rp
             else
-              p(i,j,nn+1) = (p(i,j,nn+1)*norm - c(nn+1)*p(i,j,1) - a(nn+1)*p(i,j,nn))/den
+              p(i,j,nn+1) = (p(i,j,nn+1)*norm - c(nn+1)*p( i,j,1) - a(nn+1)*p( i,j,nn)) / &
+                            (b(nn+1) + lxy    + c(nn+1)*p2(i,j,1) + a(nn+1)*p2(i,j,nn))
             end if
             !$acc loop seq
             do k=1,nn
@@ -497,9 +504,11 @@ module mod_solver_gpu
     end if
   end subroutine gaussel_gpu
   !
-  subroutine gaussel_dtdma_gpu(nx,ny,n,lo,nh,a,b,c,is_periodic,norm,p,aa,cc,is_update,lambdaxy,aa_z_save,cc_z_save)
+  subroutine gaussel_dtdma_gpu(nx,ny,n,lo,nh,a,b,c,is_periodic,norm,p,aa,cc,is_update,lambdaxy,is_pinned,aa_z_save,cc_z_save)
     !
     ! distributed TDMA solver
+    !
+    ! is_pinned -> replace the last equation of the constant mode (`lambdaxy` = 0) by `p` = 0
     !
     use mod_common_cudecomp, only: gd_dtdma,ap_z_dtdma,work => work_dtdma
     !
@@ -512,17 +521,19 @@ module mod_solver_gpu
     real(rp),                dimension(nx,ny,n) :: aa,cc
     logical , intent(inout), optional :: is_update
     real(rp), intent(in   ), dimension(:,:), optional :: lambdaxy
+    logical , intent(in   ), optional :: is_pinned
     real(rp), intent(inout), dimension(:,:,:), optional :: aa_z_save,cc_z_save
     real(rp), allocatable, dimension(:,:,:), save :: aa_y,cc_y,pp_y,aa_z,cc_z,pp_z
     real(rp), allocatable, dimension(:,:,:), save :: pp_z_2,cc_z_0
-    real(rp) :: z,z1,z2,lxy,den,pivot_tol
+    real(rp) :: z,z1,z2,lxy
     integer :: i,j,k
     integer , dimension(3) :: nr_z
     integer :: nx_r,ny_r,nn,dk_g
     integer :: istat
-    logical :: is_present_lambdaxy
+    logical :: is_pinned_
     !
-    is_present_lambdaxy = present(lambdaxy)
+    is_pinned_ = .false.
+    if(present(is_pinned)) is_pinned_ = is_pinned
     nr_z(:) = ap_z_dtdma%shape(:)
     if(.not.allocated(pp_y)) then
       allocate(aa_y(nx,ny,2), &
@@ -582,6 +593,14 @@ module mod_solver_gpu
             p(i,j,1) = (p(i,j,1)-cc(i,j,1)*p(i,j,2))*z
             aa(i,j,1) = aa(i,j,1)*z
             cc(i,j,1) = -cc(i,j,1)*cc(i,j,2)*z
+          end if
+          !
+          ! pin the constant pressure mode here, as the reduced systems have another (i,j) distribution
+          !
+          if(is_pinned_.and.(lambdaxy(i,j) == 0._rp)) then
+            aa(i,j,n) = 0._rp
+            cc(i,j,n) = 0._rp
+            p( i,j,n) = 0._rp
           end if
           !
           ! gather reduced systems
@@ -708,25 +727,15 @@ module mod_solver_gpu
         end do
       end do
     end if
-    !$acc parallel     loop gang vector collapse(2) default(present) private(z,den,pivot_tol) async(1)
-    !$omp target teams loop             collapse(2)                  private(z,den,pivot_tol)
+    !$acc parallel     loop gang vector collapse(2) default(present) private(z) async(1)
+    !$omp target teams loop             collapse(2)                  private(z)
     do j=1,ny_r
       do i=1,nx_r
         !$acc loop seq
         do k=2,nn
-          den = 1._rp - aa_z(i,j,k)*cc_z(i,j,k-1)
-          pivot_tol = epsilon(den)*max(1._rp,abs(aa_z(i,j,k)*cc_z(i,j,k-1)))
-          !
-          ! pin the constant pressure mode
-          !
-          if(is_present_lambdaxy.and.(k == nn).and.(abs(den) <= pivot_tol)) then
-            pp_z(i,j,k) = 0._rp
-            cc_z(i,j,k) = 0._rp
-          else
-            z = 1._rp/den
-            pp_z(i,j,k) = (pp_z(i,j,k)-aa_z(i,j,k)*pp_z(i,j,k-1))*z
-            cc_z(i,j,k) = cc_z(i,j,k)*z
-          end if
+          z = 1._rp/(1._rp - aa_z(i,j,k)*cc_z(i,j,k-1))
+          pp_z(i,j,k) = (pp_z(i,j,k)-aa_z(i,j,k)*pp_z(i,j,k-1))*z
+          cc_z(i,j,k) = cc_z(i,j,k)*z
         end do
         !$acc loop seq
         do k=nn-1,1,-1
@@ -736,8 +745,8 @@ module mod_solver_gpu
     end do
     if(is_periodic) then
       associate(cc_z => cc_z_0) ! note: does not work with CCE 19.0.0, fixed in CCE 20.0.0
-      !$acc parallel     loop gang vector collapse(2) default(present) private(z,den,pivot_tol) async(1)
-      !$omp target teams loop             collapse(2)                  private(z,den,pivot_tol)
+      !$acc parallel     loop gang vector collapse(2) default(present) private(z) async(1)
+      !$omp target teams loop             collapse(2)                  private(z)
       do j=1,ny_r
         do i=1,nx_r
           !$acc loop seq
@@ -758,13 +767,8 @@ module mod_solver_gpu
           do k=nn-1,1,-1
             pp_z_2(i,j,k) = pp_z_2(i,j,k) - cc_z(i,j,k)*pp_z_2(i,j,k+1)
           end do
-          den = 1._rp + cc_z(i,j,nn+1)*pp_z_2(i,j,1) + aa_z(i,j,nn+1)*pp_z_2(i,j,nn)
-          pivot_tol = epsilon(den)*max(1._rp,abs(cc_z(i,j,nn+1)*pp_z_2(i,j,1)+aa_z(i,j,nn+1)*pp_z_2(i,j,nn)))
-          if(is_present_lambdaxy.and.(abs(den) <= pivot_tol)) then
-            pp_z(i,j,nn+1) = 0._rp
-          else
-            pp_z(i,j,nn+1) = (pp_z(i,j,nn+1)-cc_z(i,j,nn+1)*pp_z(i,j,1)-aa_z(i,j,nn+1)*pp_z(i,j,nn))/den
-          end if
+          pp_z(i,j,nn+1) = (pp_z(i,j,nn+1) - cc_z(i,j,nn+1)*pp_z(  i,j,1) - aa_z(i,j,nn+1)*pp_z(  i,j,nn)) / &
+                           (1._rp          + cc_z(i,j,nn+1)*pp_z_2(i,j,1) + aa_z(i,j,nn+1)*pp_z_2(i,j,nn))
           !$acc loop seq
           do k=1,nn
             pp_z(i,j,k) = pp_z(i,j,k) + pp_z_2(i,j,k)*pp_z(i,j,nn+1)
