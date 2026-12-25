@@ -159,7 +159,7 @@ contains
 #else
       istat = cufftSetWorkArea(arrplan(i),c_loc(work(wsize_tmp + 1)))
 #endif
-#if !defined(_USE_DIEZDECOMP)
+#if !(defined(_USE_HIP) && defined(_USE_DIEZDECOMP))
       if(present(istream)) then
         istat = cufftSetStream(arrplan(i),istream)
       end if
