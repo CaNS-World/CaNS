@@ -74,3 +74,35 @@ For ADIOS2 visualization outputs, use:
 * `gen_vtk_restart_adios2.py` for checkpoint files
 
 These scripts generate a `vtk.xml` descriptor inside each `.bp` directory, which can then be opened directly in ParaView/VTK-aware tools.
+
+## In situ visualization with ParaView Catalyst
+
+Instead of (or in addition to) saving data for post-processing, *CaNS* can send profiles, planar slices and 3D field data to [ParaView Catalyst](https://catalyst-in-situ.readthedocs.io), and visualize them while the simulation runs. This works next to any of the I/O backends above, and the data is controlled in the same way as the field output:
+
+* the data that is sent is set in `out1d_catalyst.h90`, `out2d_catalyst.h90` and `out3d_catalyst.h90`, the Catalyst counterparts of `out1d.h90`, `out2d.h90` and `out3d.h90`: each call of `catalyst_visu_1d`, `catalyst_visu_2d` or `catalyst_visu_3d` sends one field, as a profile averaged over two directions, a plane, or a structured subset of the domain. The fields with the same *channel* name are grouped on the same mesh, so they should be defined at the same points; by default, the channels are `profile_zc` and `profile_zf` (profiles along `zc_g` and `zf_g`), `slice_1` (the plane of constant `y=ly/2`) and `field` (the whole domain);
+* Catalyst is enabled at runtime with `is_use_catalyst = T` in the `&io` namelist, and the data is sent every `icatalyst` time steps or `tcatalyst` time units, independently of the frequency of the file output (see `docs/INFO_INPUT.md`); this requires a build with `USE_CATALYST=1` (see `docs/INFO_COMPILING.md`).
+
+All the data is sent at each call of the Catalyst pipeline, since the channels used by the Catalyst scripts must be available from the first call onwards; remove the calls for the data that is not needed, especially in `out3d_catalyst.h90`, as 3D field data is copied at every call. A script can also process its data less often than it is sent, e.g., with `png.Trigger.Frequency = 10` for an extractor `png`.
+
+Each task sends its own part of the data, so the data is never gathered on a single task (except for the profiles, which task 0 sends). In a Catalyst script, a channel is accessed as a producer with the channel name, and the fields are point data. Note that the scripts run on every task, and that data queries (e.g., the range of a field) only see the part of the data of the task; the example scripts show how to reduce the range of a field over all tasks, so that all parts of the data are colored consistently.
+
+The steps are as follows:
+
+1. Copy the example scripts in `utils/visualize_fields/catalyst/` that are needed to the run directory, list them in `catalyst_script`, and adapt them as desired (e.g., the field shown, or the camera orientation if the slice in `out2d_catalyst.h90` is changed). Every time they run, the scripts save to `data/catalyst/` an image of:
+   * `catalyst_1d.py`: the profiles of `Velocity_X` and `Velocity_Y` in channel `profile_zc`;
+   * `catalyst_2d.py`: `Velocity_X` in channel `slice_1`;
+   * `catalyst_3d.py`: `Velocity_X` in channel `field`, on the boundaries of the domain;
+2. Select the ParaView implementation of Catalyst with the following environment variables (otherwise, Catalyst uses a stub implementation that does nothing):
+   ```shell
+   export CATALYST_IMPLEMENTATION_NAME=paraview
+   export CATALYST_IMPLEMENTATION_PATHS=[PARAVIEW_PREFIX]/lib/catalyst
+   ```
+3. Run *CaNS* as usual.
+
+For live visualization, set `catalyst_args = '--live'` in the `&io` namelist, start the ParaView GUI, and choose *Catalyst > Connect...* before running the simulation. This passes the argument `--live` to the Catalyst scripts, and the example scripts then enable Catalyst Live; another script can do the same with:
+
+More generally, each entry of `catalyst_args` is one argument: e.g., with `catalyst_args = '--live', '--field', 'Velocity_Y'`, every script receives `['--live', '--field', 'Velocity_Y']` from `catalyst.get_args()` (or an empty list if `catalyst_args` is not set). Since all scripts receive the same arguments, each script should ignore the arguments it does not know, e.g., by using `parse_known_args` from `argparse`.
+
+When several scripts enable Catalyst Live, only one of them connects to the ParaView GUI, but the GUI still shows the pipelines of all the scripts because they share the ParaView session.
+
+Tip: when Catalyst runs with the stub implementation and the environment variable `CATALYST_DATA_DUMP_DIRECTORY` is set to an existing directory, the data sent by *CaNS* is saved there, and it can be later replayed with ParaView using the `catalyst_replay` tool.

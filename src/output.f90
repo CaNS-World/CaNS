@@ -14,7 +14,7 @@ module mod_output
   implicit none
   private
   public is_output_due, &
-         out0d,gen_alias,out1d,out1d_chan,out2d,out3d,write_log_output,write_visu_2d,write_visu_3d,write_visu_subset
+         out0d,gen_alias,out1d,profile1d,out1d_chan,out2d,out3d,write_log_output,write_visu_2d,write_visu_3d,write_visu_subset
   character(len=*), parameter :: fmt_dp = '(*(es24.16e3,1x))', &
                                  fmt_sp = '(*(es15.8e2,1x))'
 #if !defined(_SINGLE_PRECISION)
@@ -125,12 +125,37 @@ module mod_output
     real(rp), intent(in), dimension(1-nh_g:) :: z_g
     real(rp), intent(in), dimension(lo(3)-nh_g:) :: dz
     real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: p
-    real(rp), allocatable, dimension(:) :: p1d
+    real(rp), allocatable, dimension(:) :: x1d,p1d
+    integer :: i,iunit
+    !
+    call profile1d(ng,nh,nh_g,lo,hi,idir,l,dl,z_g,dz,p,x1d,p1d)
+    if(myid == 0) then
+      open(newunit=iunit,file=fname)
+      do i=1,ng(idir)
+        write(iunit,fmt_rp) x1d(i),p1d(i)
+      end do
+      close(iunit)
+    end if
+  end subroutine out1d
+  !
+  subroutine profile1d(ng,nh,nh_g,lo,hi,idir,l,dl,z_g,dz,p,x1d,p1d)
+    !
+    ! computes, on all tasks, the profile p1d of a variable averaged over two domain directions,
+    ! and the coordinates x1d of the profile; the other arguments are the same as in out1d
+    !
+    implicit none
+    integer , intent(in), dimension(3) :: ng,lo,hi
+    integer , intent(in)               :: nh,nh_g
+    integer , intent(in) :: idir
+    real(rp), intent(in), dimension(3) :: l,dl
+    real(rp), intent(in), dimension(1-nh_g:) :: z_g
+    real(rp), intent(in), dimension(lo(3)-nh_g:) :: dz
+    real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: p
+    real(rp), allocatable, intent(out), dimension(:) :: x1d,p1d
     integer :: i,j,k
-    integer :: iunit
     real(rp) :: grid_area_ratio,p1d_s
     !
-    allocate(p1d(ng(idir)))
+    allocate(x1d(ng(idir)),p1d(ng(idir)))
     !$acc enter data create(p1d)
     !$acc parallel loop default(present)
     do k=1,size(p1d)
@@ -152,13 +177,9 @@ module mod_output
       end do
       !$acc exit data copyout(p1d)
       call MPI_ALLREDUCE(MPI_IN_PLACE,p1d(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
-      if(myid == 0) then
-        open(newunit=iunit,file=fname)
-        do k=1,ng(3)
-          write(iunit,fmt_rp) z_g(k),p1d(k)
-        end do
-        close(iunit)
-      end if
+      do k=1,ng(3)
+        x1d(k) = z_g(k)
+      end do
     case(2)
       grid_area_ratio = dl(1)/(l(1)*l(3))
       !$acc parallel loop gang default(present) private(p1d_s)
@@ -174,13 +195,9 @@ module mod_output
       end do
       !$acc exit data copyout(p1d)
       call MPI_ALLREDUCE(MPI_IN_PLACE,p1d(1),ng(2),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
-      if(myid == 0) then
-        open(newunit=iunit,file=fname)
-        do j=1,ng(2)
-          write(iunit,fmt_rp) (j-.5)*dl(2),p1d(j)
-        end do
-        close(iunit)
-      end if
+      do j=1,ng(2)
+        x1d(j) = (j-.5)*dl(2)
+      end do
     case(1)
       grid_area_ratio = dl(2)/(l(2)*l(3))
       !$acc parallel loop gang default(present) private(p1d_s)
@@ -196,15 +213,11 @@ module mod_output
       end do
       !$acc exit data copyout(p1d)
       call MPI_ALLREDUCE(MPI_IN_PLACE,p1d(1),ng(1),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
-      if(myid == 0) then
-        open(newunit=iunit,file=fname)
-        do i=1,ng(1)
-          write(iunit,fmt_rp) (i-.5)*dl(1),p1d(i)
-        end do
-        close(iunit)
-      end if
+      do i=1,ng(1)
+        x1d(i) = (i-.5)*dl(1)
+      end do
     end select
-  end subroutine out1d
+  end subroutine profile1d
   !
   subroutine out2d(fname,ng,nh,nh_g,lo,hi,inorm,islice,p,varname,time,istep,x_g,y_g,z_g,is_pack)
     !

@@ -1,0 +1,41 @@
+! -
+!
+! SPDX-FileCopyrightText: Pedro Costa and the CaNS contributors
+! SPDX-License-Identifier: MIT
+!
+! -
+  !
+  ! catalyst_visu_2d(channel,varname,ng,nh,nh_g,lo,hi,inorm,islice,p,x_g,y_g,z_g)
+  !
+  ! sends a planar slice to ParaView Catalyst for in situ visualization; the calls below
+  ! run every `icatalyst` time steps or `tcatalyst` time units, when `is_use_catalyst = T`
+  ! in the `&io` namelist of the input file
+  !
+  ! channel   -> name of the Catalyst channel, by which the Catalyst script accesses the
+  !              data (each different plane that is sent should correspond to a different
+  !              channel)
+  ! varname   -> name of the variable that is sent
+  ! ng        -> array with the global number of points in each direction
+  ! nh        -> halo extents of the field, e.g. [nh_v,nh_v,nh_v] for a velocity component
+  ! nh_g      -> halo width of the global coordinate arrays
+  ! lo,hi     -> local interior ownership in global indices
+  ! inorm     -> plane is perpendicular to direction inorm (1, 2, or 3)
+  ! islice    -> plane is of constant index islice in direction inorm
+  ! p         -> 3D input scalar field
+  ! x_g,y_g,z_g -> global coordinate arrays of the field
+  !
+  ! modify the calls below as desired
+  !
+  call catalyst_visu_2d('slice_1','Velocity_X',ng,[nh_v,nh_v,nh_v],nh_g,lo,hi,2,max(1,ng(2)/2), &
+                        u,xc_g,yc_g,zc_g)
+  call catalyst_visu_2d('slice_1','Velocity_Y',ng,[nh_v,nh_v,nh_v],nh_g,lo,hi,2,max(1,ng(2)/2), &
+                        v,xc_g,yc_g,zc_g)
+  call catalyst_visu_2d('slice_1','Velocity_Z',ng,[nh_v,nh_v,nh_v],nh_g,lo,hi,2,max(1,ng(2)/2), &
+                        w,xc_g,yc_g,zc_g)
+  call catalyst_visu_2d('slice_1','Pressure_P',ng,[nh_p,nh_p,nh_p],nh_g,lo,hi,2,max(1,ng(2)/2), &
+                        p,xc_g,yc_g,zc_g)
+  do iscal = 1,nscal
+    write(scalnum,'(i3.3)') iscal
+    call catalyst_visu_2d('slice_1','Scalar_S'//scalnum,ng,[nh_s,nh_s,nh_s],nh_g,lo,hi,2,max(1,ng(2)/2), &
+                          scalars(iscal)%val,xc_g,yc_g,zc_g)
+  end do

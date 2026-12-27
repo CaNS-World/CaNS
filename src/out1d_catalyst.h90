@@ -1,0 +1,37 @@
+! -
+!
+! SPDX-FileCopyrightText: Pedro Costa and the CaNS contributors
+! SPDX-License-Identifier: MIT
+!
+! -
+  !
+  ! catalyst_visu_1d(channel,varname,ng,nh,nh_g,lo,hi,idir,l,dl,z_g,dz,p)
+  !
+  ! sends the profile of a variable averaged over two domain directions to ParaView
+  ! Catalyst for in situ visualization; the calls below run every `icatalyst` time steps
+  ! or `tcatalyst` time units, when `is_use_catalyst = T` in the `&io` namelist of the
+  ! input file
+  !
+  ! channel -> name of the Catalyst channel, by which the Catalyst script accesses the
+  !            data (the fields of a channel share the same points, so profiles at
+  !            different locations, e.g. along `zc_g` and `zf_g`, need different channels)
+  ! varname -> name of the variable that is sent
+  ! ng      -> global domain sizes
+  ! nh      -> halo width of the input array, e.g. nh_v for a velocity component
+  ! nh_g    -> halo width of the grid arrays
+  ! lo,hi   -> lower and upper extents of the input array
+  ! idir    -> direction of the profile
+  ! l,dl    -> domain lengths and uniform grid spacing arrays
+  ! z_g     -> global z coordinate array (grid is non-uniform in z)
+  ! dz      -> local z grid spacing array (the global one also works)
+  ! p       -> 3D input scalar field
+  !
+  ! modify the calls below as desired
+  !
+  call catalyst_visu_1d('profile_zc','Velocity_X',ng,nh_v,nh_g,lo,hi,3,l,dl,zc_g,dzf,u)
+  call catalyst_visu_1d('profile_zc','Velocity_Y',ng,nh_v,nh_g,lo,hi,3,l,dl,zc_g,dzf,v)
+  call catalyst_visu_1d('profile_zf','Velocity_Z',ng,nh_v,nh_g,lo,hi,3,l,dl,zf_g,dzc,w)
+  do iscal = 1,nscal
+    write(scalnum,'(i3.3)') iscal
+    call catalyst_visu_1d('profile_zc','Scalar_S'//scalnum,ng,nh_s,nh_g,lo,hi,3,l,dl,zc_g,dzc,scalars(iscal)%val)
+  end do
