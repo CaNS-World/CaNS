@@ -4,7 +4,7 @@ def test_ldc():
     from read_single_field_binary import read_single_field_binary
     data,xp,yp,zp,xu,yv,zw = read_single_field_binary("data/","sca_001_fld_0010000.bin",np.array([1,1,1]))
     islice = np.size(data[0,0,:])//2
-    tw = -0.5
+    tw = 0.5
     l  = 1.
     dx = 2.*xp[0]
     dz = 2.*zp[0]

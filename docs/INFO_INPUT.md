@@ -318,7 +318,7 @@ alphai(1)              = 842.61498
 beta                   = 1
 iniscal(1)             = 'dhc'
 cbcscal(0:1,1:3,1)     = 'D'  ,'D' ,  'P','P',  'N','N'
-bcscal(0:1,1:3,1)      =  -0.5,0.5 ,   0.,0. ,   0.,0.
+bcscal(0:1,1:3,1)      =  0.5,-0.5 ,   0.,0. ,   0.,0.
 ssource(1)             = 0.
 is_sforced(1)          = F
 scalf(1)               = 0.
@@ -355,7 +355,7 @@ This line sets the **initial scalar field(s)**. `iniscal` is an array with size 
 
 ```fortran
 cbcscal(0:1,1:3,1) = 'D'  ,'D' ,  'P','P',  'N','N'
-bcscal(0:1,1:3,1)  =  -0.5,0.5 ,   0.,0. ,   0.,0.
+bcscal(0:1,1:3,1)  =  0.5,-0.5 ,   0.,0. ,   0.,0.
 ```
 These lines set the **boundary conditions** for each scalar, just like the velocity components. The last dimension corresponds to the scalar index.
 
