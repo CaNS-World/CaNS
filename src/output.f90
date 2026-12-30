@@ -102,19 +102,19 @@ module mod_output
     if(istat /= 0) print*, 'WARNING: could not generate the alias ', flink, ' to ', trim(fname), '.'
   end subroutine gen_alias
   !
-  subroutine out1d(fname,ng,nh,nh_g,lo,hi,idir,l,dl,z_g,dz,p)
+  subroutine out1d(fname,ng,nh,nh_g,lo,hi,idir,l,dl,x_g,y_g,z_g,dz,p)
     !
     ! writes the profile of a variable averaged
     ! over two domain directions
     !
-    ! fname -> name of the file
-    ! ng    -> global domain sizes
-    ! lo,hi -> upper and lower extents of the input array
-    ! idir  -> direction of the profile
-    ! dl,l  -> uniform grid spacing and length arrays
-    ! z_g   -> global z coordinate array (grid is non-uniform in z)
-    ! dz    -> local z grid spacing array (should work also with the global one)
-    ! p     -> 3D input scalar field
+    ! fname       -> name of the file
+    ! ng          -> global domain sizes
+    ! lo,hi       -> upper and lower extents of the input array
+    ! idir        -> direction of the profile
+    ! dl,l        -> uniform grid spacing and length arrays
+    ! x_g,y_g,z_g -> global coordinate arrays, at the location of p (cell centers or faces)
+    ! dz          -> local z grid spacing array, at the location of p (should work also with the global one)
+    ! p           -> 3D input scalar field
     !
     implicit none
     character(len=*), intent(in) :: fname
@@ -122,7 +122,7 @@ module mod_output
     integer , intent(in)               :: nh,nh_g
     integer , intent(in) :: idir
     real(rp), intent(in), dimension(3) :: l,dl
-    real(rp), intent(in), dimension(1-nh_g:) :: z_g
+    real(rp), intent(in), dimension(1-nh_g:) :: x_g,y_g,z_g
     real(rp), intent(in), dimension(lo(3)-nh_g:) :: dz
     real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: p
     real(rp), allocatable, dimension(:) :: p1d
@@ -177,7 +177,7 @@ module mod_output
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do j=1,ng(2)
-          write(iunit,fmt_rp) (j-.5)*dl(2),p1d(j)
+          write(iunit,fmt_rp) y_g(j),p1d(j)
         end do
         close(iunit)
       end if
@@ -199,7 +199,7 @@ module mod_output
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do i=1,ng(1)
-          write(iunit,fmt_rp) (i-.5)*dl(1),p1d(i)
+          write(iunit,fmt_rp) x_g(i),p1d(i)
         end do
         close(iunit)
       end if
@@ -385,16 +385,23 @@ module mod_output
                            x_g,y_g,z_g,is_pack)
   end subroutine write_visu_2d
   !
-  subroutine out1d_chan(fname,ng,nh,nh_g,lo,hi,idir,l,dl,z_g,u,v,w) ! e.g. for a channel with streamwise dir in x
+  subroutine out1d_chan(fname,ng,nh,nh_g,lo,hi,idir,l,dl,zc_g,zf_g,u,v,w) ! e.g. for a channel with streamwise dir in x
+    !
+    ! writes the mean velocity and Reynolds stresses:
+    ! u, v, uu, and vv at the cell centers zc;
+    ! w, ww, and uw at the cell faces zf, with uw interpolated as in the discrete momentum flux
+    !
+    ! columns: zc,zf,u,v,w,uu,vv,ww,uw
+    !
     implicit none
     character(len=*), intent(in) :: fname
     integer , intent(in), dimension(3) :: ng,lo,hi
     integer , intent(in)               :: nh,nh_g
     integer , intent(in) :: idir
     real(rp), intent(in), dimension(3) :: l,dl
-    real(rp), intent(in), dimension(1-nh_g:) :: z_g
+    real(rp), intent(in), dimension(1-nh_g:) :: zc_g,zf_g
     real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: u,v,w
-    real(rp), allocatable, dimension(:) :: um,vm,wm,u2,v2,w2,uw
+    real(rp), allocatable, dimension(:) :: um,vm,wm,u2,v2,w2,uw,uzf ! uzf: mean u at the z faces
     integer :: i,j,k
     integer :: iunit
     integer :: q
@@ -404,7 +411,7 @@ module mod_output
     select case(idir)
     case(3)
       grid_area_ratio = dl(1)*dl(2)/(l(1)*l(2))
-      allocate(um(0:q+1),vm(0:q+1),wm(0:q+1),u2(0:q+1),v2(0:q+1),w2(0:q+1),uw(0:q+1))
+      allocate(um(0:q+1),vm(0:q+1),wm(0:q+1),u2(0:q+1),v2(0:q+1),w2(0:q+1),uw(0:q+1),uzf(0:q+1))
       um(:) = 0.
       vm(:) = 0.
       wm(:) = 0.
@@ -412,17 +419,19 @@ module mod_output
       v2(:) = 0.
       w2(:) = 0.
       uw(:) = 0.
+      uzf(:) = 0.
       do k=lo(3),hi(3)
         do j=lo(2),hi(2)
           do i=lo(1),hi(1)
             um(k) = um(k) + u(i,j,k)
             vm(k) = vm(k) + v(i,j,k)
-            wm(k) = wm(k) + 0.50*(w(i,j,k-1) + w(i,j,k))
+            wm(k) = wm(k) + w(i,j,k)
             u2(k) = u2(k) + u(i,j,k)**2
             v2(k) = v2(k) + v(i,j,k)**2
-            w2(k) = w2(k) + 0.50*(w(i,j,k)**2+w(i,j,k-1)**2)
-            uw(k) = uw(k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                 (w(i,j,k-1) + w(i,j,k))
+            w2(k) = w2(k) + w(i,j,k)**2
+            uw(k) = uw(k) + 0.25*(u(i,j,k) + u(i,j,k+1))* &
+                                 (w(i,j,k) + w(i+1,j,k))
+            uzf(k) = uzf(k) + 0.50*(u(i,j,k) + u(i,j,k+1))
           end do
         end do
       end do
@@ -433,19 +442,21 @@ module mod_output
       call MPI_ALLREDUCE(MPI_IN_PLACE,v2(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,w2(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uw(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,uzf(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       um(:) = um(:)*grid_area_ratio
       vm(:) = vm(:)*grid_area_ratio
       wm(:) = wm(:)*grid_area_ratio
+      uzf(:) = uzf(:)*grid_area_ratio
       u2(:) = u2(:)*grid_area_ratio - um(:)**2
       v2(:) = v2(:)*grid_area_ratio - vm(:)**2
       w2(:) = w2(:)*grid_area_ratio - wm(:)**2
-      uw(:) = uw(:)*grid_area_ratio - um(:)*wm(:)
+      uw(:) = uw(:)*grid_area_ratio - uzf(:)*wm(:)
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do k=1,ng(3)
-          write(iunit,fmt_rp) z_g(k),um(k),vm(k),wm(k), &
-                                     u2(k),v2(k),w2(k), &
-                                     uw(k)
+          write(iunit,fmt_rp) zc_g(k),zf_g(k),um(k),vm(k),wm(k), &
+                                              u2(k),v2(k),w2(k), &
+                                              uw(k)
         end do
         close(iunit)
       end if
@@ -454,7 +465,17 @@ module mod_output
     end select
   end subroutine out1d_chan
   !
-  subroutine out2d_duct(fname,ng,nh,nh_g,lo,hi,idir,l,dl,z_g,u,v,w) ! e.g. for a duct
+  subroutine out2d_duct(fname,ng,nh,nh_g,lo,hi,idir,l,dl,zc_g,zf_g,u,v,w) ! e.g. for a duct
+    !
+    ! writes the mean velocity and Reynolds stresses:
+    ! the streamwise velocity and its variance at the cell centers;
+    ! the other quantities at the cell faces normal to the cross-stream velocity component,
+    ! with the shear stresses interpolated as in the discrete momentum fluxes
+    !
+    ! columns: xc,xf,zc,zf,u,v,w,uu,vv,ww,vw,uv for idir = 2, with u, uu, and uv at (xf,zc)
+    !                                                         and  w, ww, and vw at (xc,zf);
+    !          yc,yf,zc,zf,u,v,w,uu,vv,ww,uv,uw for idir = 1, with v, vv, and uv at (yf,zc)
+    !                                                         and  w, ww, and uw at (yc,zf)
     !
     implicit none
     character(len=*), intent(in) :: fname
@@ -462,13 +483,14 @@ module mod_output
     integer , intent(in)               :: nh,nh_g
     integer , intent(in) :: idir
     real(rp), intent(in), dimension(3) :: l,dl
-    real(rp), intent(in), dimension(1-nh_g:) :: z_g
+    real(rp), intent(in), dimension(1-nh_g:) :: zc_g,zf_g
     real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: u,v,w
-    real(rp), allocatable, dimension(:,:) :: um,vm,wm,u2,v2,w2,uv,uw,vw
+    real(rp), allocatable, dimension(:,:) :: um,vm,wm,u2,v2,w2,uv,uw,vw, &
+                                             uyf,vxf,uzf,vzf
     integer :: i,j,k
     integer :: iunit
     integer :: p,q
-    real(rp) :: x_g,y_g,grid_area_ratio
+    real(rp) :: xc_g,xf_g,yc_g,yf_g,grid_area_ratio
     !
     select case(idir) ! streamwise direction
     case(3)
@@ -476,7 +498,8 @@ module mod_output
       grid_area_ratio = dl(2)/l(2)
       p = ng(1)
       q = ng(3)
-      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),vw(p,q))
+      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),vw(p,q), &
+               vxf(p,q),vzf(p,q)) ! mean v at the x and z faces
       !
       um(:,:) = 0.
       vm(:,:) = 0.
@@ -486,19 +509,23 @@ module mod_output
       w2(:,:) = 0.
       uv(:,:) = 0.
       vw(:,:) = 0.
+      vxf(:,:) = 0.
+      vzf(:,:) = 0.
       do k=lo(3),hi(3)
         do i=lo(1),hi(1)
           do j=lo(2),hi(2)
-            um(i,k) = um(i,k) + 0.5*(u(i-1,j,k)+u(i,j,k))
+            um(i,k) = um(i,k) + u(i,j,k)
             vm(i,k) = vm(i,k) + v(i,j,k)
-            wm(i,k) = wm(i,k) + 0.5*(w(i,j,k-1)+w(i,j,k))
-            u2(i,k) = u2(i,k) + 0.5*(u(i-1,j,k)**2+u(i,j,k)**2)
+            wm(i,k) = wm(i,k) + w(i,j,k)
+            u2(i,k) = u2(i,k) + u(i,j,k)**2
             v2(i,k) = v2(i,k) + v(i,j,k)**2
-            w2(i,k) = w2(i,k) + 0.5*(w(i,j,k-1)**2+w(i,j,k)**2)
-            vw(i,k) = vw(i,k) + 0.25*(v(i,j-1,k) + v(i,j,k))* &
-                                     (w(i,j,k-1) + w(i,j,k))
-            uv(i,k) = uv(i,k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                     (v(i,j-1,k) + v(i,j,k))
+            w2(i,k) = w2(i,k) + w(i,j,k)**2
+            vw(i,k) = vw(i,k) + 0.25*(v(i,j,k) + v(i,j,k+1))* &
+                                     (w(i,j,k) + w(i,j+1,k))
+            uv(i,k) = uv(i,k) + 0.25*(u(i,j,k) + u(i,j+1,k))* &
+                                     (v(i,j,k) + v(i+1,j,k))
+            vxf(i,k) = vxf(i,k) + 0.5*(v(i,j,k)+v(i+1,j,k))
+            vzf(i,k) = vzf(i,k) + 0.5*(v(i,j,k)+v(i,j,k+1))
           end do
         end do
       end do
@@ -510,22 +537,27 @@ module mod_output
       call MPI_ALLREDUCE(MPI_IN_PLACE,w2(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,vw(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uv(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,vxf(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,vzf(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       um(:,:) = um(:,:)*grid_area_ratio
       vm(:,:) = vm(:,:)*grid_area_ratio
       wm(:,:) = wm(:,:)*grid_area_ratio
+      vxf(:,:) = vxf(:,:)*grid_area_ratio
+      vzf(:,:) = vzf(:,:)*grid_area_ratio
       u2(:,:) = u2(:,:)*grid_area_ratio - um(:,:)**2
       v2(:,:) = v2(:,:)*grid_area_ratio - vm(:,:)**2
       w2(:,:) = w2(:,:)*grid_area_ratio - wm(:,:)**2
-      vw(:,:) = vw(:,:)*grid_area_ratio - vm(:,:)*wm(:,:)
-      uv(:,:) = uv(:,:)*grid_area_ratio - um(:,:)*vm(:,:)
+      vw(:,:) = vw(:,:)*grid_area_ratio - vzf(:,:)*wm(:,:)
+      uv(:,:) = uv(:,:)*grid_area_ratio - um(:,:)*vxf(:,:)
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do k=1,ng(3)
           do i=1,ng(1)
-            x_g = (i-.5)*dl(1)
-            write(iunit,fmt_rp) x_g,z_g(k),um(i,k),vm(i,k),wm(i,k), &
-                                           u2(i,k),v2(i,k),w2(i,k), &
-                                           vw(i,k),uv(i,k)
+            xc_g = (i-.5)*dl(1)
+            xf_g = i*dl(1)
+            write(iunit,fmt_rp) xc_g,xf_g,zc_g(k),zf_g(k),um(i,k),vm(i,k),wm(i,k), &
+                                                          u2(i,k),v2(i,k),w2(i,k), &
+                                                          vw(i,k),uv(i,k)
           end do
         end do
         close(iunit)
@@ -534,7 +566,8 @@ module mod_output
       grid_area_ratio = dl(1)/l(1)
       p = ng(2)
       q = ng(3)
-      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),uw(p,q))
+      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),uw(p,q), &
+               uyf(p,q),uzf(p,q)) ! mean u at the y and z faces
       !
       um(:,:) = 0.
       vm(:,:) = 0.
@@ -544,19 +577,23 @@ module mod_output
       w2(:,:) = 0.
       uv(:,:) = 0.
       uw(:,:) = 0.
+      uyf(:,:) = 0.
+      uzf(:,:) = 0.
       do k=lo(3),hi(3)
         do j=lo(2),hi(2)
           do i=lo(1),hi(1)
             um(j,k) = um(j,k) + u(i,j,k)
-            vm(j,k) = vm(j,k) + 0.5*(v(i,j-1,k)+v(i,j,k))
-            wm(j,k) = wm(j,k) + 0.5*(w(i,j,k-1)+w(i,j,k))
+            vm(j,k) = vm(j,k) + v(i,j,k)
+            wm(j,k) = wm(j,k) + w(i,j,k)
             u2(j,k) = u2(j,k) + u(i,j,k)**2
-            v2(j,k) = v2(j,k) + 0.5*(v(i,j-1,k)**2+v(i,j,k)**2)
-            w2(j,k) = w2(j,k) + 0.5*(w(i,j,k-1)**2+w(i,j,k)**2)
-            uv(j,k) = uv(j,k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                     (v(i,j-1,k) + v(i,j,k))
-            uw(j,k) = uw(j,k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                     (w(i,j,k-1) + w(i,j,k))
+            v2(j,k) = v2(j,k) + v(i,j,k)**2
+            w2(j,k) = w2(j,k) + w(i,j,k)**2
+            uv(j,k) = uv(j,k) + 0.25*(u(i,j,k) + u(i,j+1,k))* &
+                                     (v(i,j,k) + v(i+1,j,k))
+            uw(j,k) = uw(j,k) + 0.25*(u(i,j,k) + u(i,j,k+1))* &
+                                     (w(i,j,k) + w(i+1,j,k))
+            uyf(j,k) = uyf(j,k) + 0.5*(u(i,j,k)+u(i,j+1,k))
+            uzf(j,k) = uzf(j,k) + 0.5*(u(i,j,k)+u(i,j,k+1))
           end do
         end do
       end do
@@ -568,22 +605,27 @@ module mod_output
       call MPI_ALLREDUCE(MPI_IN_PLACE,w2(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uv(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uw(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,uyf(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,uzf(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       um(:,:) = um(:,:)*grid_area_ratio
       vm(:,:) = vm(:,:)*grid_area_ratio
       wm(:,:) = wm(:,:)*grid_area_ratio
+      uyf(:,:) = uyf(:,:)*grid_area_ratio
+      uzf(:,:) = uzf(:,:)*grid_area_ratio
       u2(:,:) = u2(:,:)*grid_area_ratio - um(:,:)**2
       v2(:,:) = v2(:,:)*grid_area_ratio - vm(:,:)**2
       w2(:,:) = w2(:,:)*grid_area_ratio - wm(:,:)**2
-      uv(:,:) = uv(:,:)*grid_area_ratio - um(:,:)*vm(:,:)
-      uw(:,:) = uw(:,:)*grid_area_ratio - um(:,:)*wm(:,:)
+      uv(:,:) = uv(:,:)*grid_area_ratio - uyf(:,:)*vm(:,:)
+      uw(:,:) = uw(:,:)*grid_area_ratio - uzf(:,:)*wm(:,:)
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do k=1,ng(3)
           do j=1,ng(2)
-            y_g = (j-.5)*dl(2)
-            write(iunit,fmt_rp) y_g,z_g(k),um(j,k),vm(j,k),wm(j,k), &
-                                           u2(j,k),v2(j,k),w2(j,k), &
-                                           uv(j,k),uw(j,k)
+            yc_g = (j-.5)*dl(2)
+            yf_g = j*dl(2)
+            write(iunit,fmt_rp) yc_g,yf_g,zc_g(k),zf_g(k),um(j,k),vm(j,k),wm(j,k), &
+                                                          u2(j,k),v2(j,k),w2(j,k), &
+                                                          uv(j,k),uw(j,k)
           end do
         end do
         close(iunit)
